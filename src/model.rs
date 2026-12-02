@@ -28,6 +28,8 @@ pub struct Spec {
     /// SHA-256 of the Core ML graph derived by `onnx_rewrite` from this graph.
     pub coreml_sha: &'static str,
     pub geometry: Geometry,
+    /// Whether the graph is known to run on Core ML within reasonable memory.
+    pub coreml_ok: bool,
 }
 
 pub const KIM: Spec = Spec {
@@ -39,6 +41,7 @@ pub const KIM: Spec = Spec {
     sha: "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
     coreml_sha: "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871",
     geometry: Geometry { chunk: 352800, hop: 441 },
+    coreml_ok: true,
 };
 
 /// unwa BS-RoFormer Leap Xe (vocals). Its weights state no license, so YAVI does not download or
@@ -50,6 +53,8 @@ pub const LEAPXE: Spec = Spec {
     sha: LEAPXE_SHA,
     coreml_sha: LEAPXE_COREML_SHA,
     geometry: Geometry { chunk: 881559, hop: 512 },
+    // The single-graph conversion exhausted memory on Core ML (Mac shut down); run it on CPU.
+    coreml_ok: false,
 };
 const LEAPXE_SHA: &str = "fc6957eafe807ddeab48ec9a7d91c42f74ee3094d30f8a16b01718e1cd073a8d";
 const LEAPXE_COREML_SHA: &str =
@@ -271,6 +276,13 @@ pub fn session(
         }
     } else {
         requested
+    };
+    let device = if device == Device::Coreml && !spec.coreml_ok {
+        ensure!(!strict, "{} cannot run on Core ML; drop --strict-gpu", spec.name);
+        eprintln!("{} is not run on Core ML (memory); using CPU for this model", spec.name);
+        Device::Cpu
+    } else {
+        device
     };
     ensure!(
         !strict || device != Device::Cpu,
