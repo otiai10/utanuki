@@ -25,7 +25,7 @@ cargo build --release --locked
 `--runtime /absolute/path/libonnxruntime.so`（Macは `.dylib`、Windowsは `.dll`）でも
 ランタイムを指定できます。
 `download-runtime` はMicrosoftのPyPI配布wheelからネイティブ共有ライブラリだけを抽出します。
-Pythonのインストール・起動はしません。配布メタデータのSHA-256を検証し、出典を保存します。
+Pythonのインストール・起動はしません。wheelのSHA-256はバイナリに固定した値で検証し、出典を保存します。
 該当OS/アーキテクチャ/バックエンドの1.32.0パッケージがない場合は、手動導入を案内して停止します。
 ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--version` はランタイムなしで動きます。
 
@@ -56,14 +56,14 @@ yavi song.flac --device cuda --profile -o stems
 # Mac: download the official macOS runtime, then inspect EP availability
 yavi download-runtime --backend coreml --output runtime-coreml
 yavi devices
-yavi song.wav --device coreml --profile -o stems
+yavi song.wav --device coreml --profile -o stems   # 初回は約1.5分のコンパイル、以降はキャッシュ
 
 # CPU fallbackを必要とするONNXノードがあれば停止
 yavi song.wav --device cuda --strict-gpu -o strict-stems
 ```
 
-Windowsは `yavi download-runtime --backend directml --output runtime-directml`、または
-[ONNX Runtime公式](https://onnxruntime.ai/docs/install/) のDirectML対応ランタイムを使ってください。
+Windows/DirectMLは、1.32.0のDirectML版wheelがPyPIにないため `download-runtime` では取得できません。
+[ONNX Runtime公式](https://onnxruntime.ai/docs/install/) のDirectML対応ランタイムを入れ、`--runtime` で指定してください。
 CPU版ライブラリを入れるだけではGPUは使えません。
 
 同じ推論セッションを全区間で再利用し、固定長8秒の入力を順次GPUへ渡します。
@@ -79,7 +79,18 @@ Core ML内部でのCPU/GPUスケジューリングはAppleが決めるため、C
 「全演算がGPU上」とは解釈しません。初期設定はCPUAndGPU、MLProgramです。
 プロバイダ時間はトレース上の累積イベント時間であり、GPU利用率や実時間の高速化率ではありません。
 
-**実機検証済みなのはLinux/CPUです。CUDA・Core ML・DirectMLでの速度・音質は未検証です。**
+### Core ML（Mac）
+
+Core ML EPは `ReduceL2` に未対応のため、`--device coreml` のときだけ、検証済みモデルから
+`ReduceL2(x)` を `Sqrt(ReduceSum(x*x))` に置き換えたグラフをRustで生成します（数式上同一）。
+生成物はSHA-256固定で `models/coreml/` に保存し、グラフ全体を1つのCore MLパーティションで実行します。
+
+- 初回: グラフのコンパイルに約80秒、メモリ約9GB。結果を `models/coreml/<key>/<units>/`（約3.6GB）にキャッシュ。
+- 2回目以降: 読み込み約1秒。2分58秒の曲がCPU 280秒に対し約37秒（Apple Silicon 1台での実測）。
+- `--coreml-units gpu|all|ane|cpu`（既定gpu）。`all`（Neural Engine込み）は読み込みが遅く、速度向上なし。
+- `--coreml-dir DIR` で保存先変更、`--no-coreml-cache` で毎回コンパイル。
+
+**実機検証済みはLinux/CPU、macOS/CPU、macOS/Core MLです。CUDA・DirectMLは未検証です。**
 GPU性能はモデルの対応演算、ドライバ、VRAM、ランタイムに依存します。
 
 ## Output
@@ -141,7 +152,10 @@ python scripts/compare-reference.py sample.wav sample_stems/vocals.wav
 ```
 
 比較スクリプトの既定は厳密な最大絶対差0.001・SNR 40dBです。今回のfloat16重みは
-最大差0.00208だったため、既定の厳密条件には不合格です。差を隠すために閾値は変更していません。
+最大差0.0018〜0.0021だったため、既定の厳密条件には不合格です。差を隠すために閾値は変更していません。
+`scripts/compare-onnx-dsp.py` で、同じONNXグラフをPython ONNX Runtime + torch STFTで動かすと
+Rust出力と最大差8e-7で一致します。差はRustのDSPではなく、ONNX配布グラフと元checkpointの差です。
+`scripts/compare-fp16-weights.py` は重みを全てfp16に丸めたPyTorchとも比較します。
 必要な精度に応じて `--max-abs-error` と `--min-snr-db` を明示指定できます。
 検証範囲と実測値は [VALIDATION.md](VALIDATION.md) を参照してください。
 GitHub ActionsはLinux/macOS/Windowsのビルド・テストとバイナリアーティファクトを用意します。

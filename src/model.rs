@@ -140,6 +140,79 @@ pub fn available() -> Vec<(&'static str, bool)> {
     ]
 }
 
+/// Which Apple compute units Core ML may use for the nodes assigned to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum CoreMlUnits {
+    /// CPU + GPU (default).
+    Gpu,
+    /// CPU + GPU + Neural Engine.
+    All,
+    /// CPU + Neural Engine.
+    Ane,
+    /// CPU only (for comparison).
+    Cpu,
+}
+impl From<CoreMlUnits> for CoreMLComputeUnits {
+    fn from(u: CoreMlUnits) -> Self {
+        match u {
+            CoreMlUnits::Gpu => Self::CPUAndGPU,
+            CoreMlUnits::All => Self::All,
+            CoreMlUnits::Ane => Self::CPUAndNeuralEngine,
+            CoreMlUnits::Cpu => Self::CPUOnly,
+        }
+    }
+}
+
+pub struct CoreMlOptions {
+    pub units: CoreMlUnits,
+    /// Holds the Core ML-compatible graph and, unless disabled, the compiled-model cache.
+    pub dir: std::path::PathBuf,
+    pub cache: bool,
+}
+
+/// Bump when the rewrite changes; it is part of the derived-model and cache key.
+const COREML_REWRITE: &str = "l2v1";
+/// SHA-256 of the derived graph produced by `onnx_rewrite` from the pinned model.
+pub const COREML_MODEL_SHA: &str =
+    "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871";
+
+fn sha256_file(path: &Path) -> Result<String> {
+    let mut reader = File::open(path)?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut reader, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+/// Derive (once) the Core ML-compatible graph from the verified pinned model.
+/// Returns the derived model path and the compiled-model cache directory.
+fn coreml_model(
+    original: &Path,
+    opts: &CoreMlOptions,
+) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let key = format!("{}{}", &MODEL_SHA[..16], COREML_REWRITE);
+    let dir = opts.dir.join(&key);
+    let derived = dir.join("model.onnx");
+    let cache = dir.join(format!("{:?}", opts.units).to_lowercase());
+    if derived.is_file() && sha256_file(&derived)? == COREML_MODEL_SHA {
+        return Ok((derived, cache));
+    }
+    eprintln!("Preparing Core ML graph (ReduceL2 -> Sqrt(ReduceSum(x*x)))");
+    let bytes = std::fs::read(original)?;
+    let (out, count) = crate::onnx_rewrite::rewrite_reduce_l2(&bytes, &key)?;
+    drop(bytes);
+    let sha = format!("{:x}", Sha256::digest(&out));
+    ensure!(
+        sha == COREML_MODEL_SHA,
+        "Derived Core ML graph SHA-256 mismatch ({sha}, {count} nodes rewritten)"
+    );
+    std::fs::create_dir_all(&dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+    tmp.write_all(&out)?;
+    tmp.flush()?;
+    tmp.persist(&derived)?;
+    Ok((derived, cache))
+}
+
 pub fn session(
     path: &Path,
     requested: Device,
@@ -147,6 +220,7 @@ pub fn session(
     gpu_id: i32,
     strict: bool,
     profile: &Path,
+    coreml: &CoreMlOptions,
 ) -> Result<(Session, Device)> {
     let device = if requested == Device::Auto {
         let a = available();
@@ -175,6 +249,7 @@ pub fn session(
             device.label()
         );
     }
+    let mut model_path = path.to_path_buf();
     let mut builder = Session::builder()?
         .with_intra_threads(threads)?
         .with_optimization_level(GraphOptimizationLevel::Level1)?
@@ -186,12 +261,22 @@ pub fn session(
             .with_tf32(false)
             .build()
             .error_on_failure()])?,
-        Device::Coreml => builder.with_execution_providers([CoreMLExecutionProvider::default()
-            .with_compute_units(CoreMLComputeUnits::CPUAndGPU)
-            .with_model_format(CoreMLModelFormat::MLProgram)
-            .with_static_input_shapes(true)
-            .build()
-            .error_on_failure()])?,
+        Device::Coreml => {
+            let (derived, cache) = coreml_model(path, coreml)?;
+            model_path = derived;
+            let mut ep = CoreMLExecutionProvider::default()
+                .with_compute_units(coreml.units.into())
+                .with_model_format(CoreMLModelFormat::MLProgram)
+                .with_static_input_shapes(true);
+            if coreml.cache {
+                // Keyed by COREML_CACHE_KEY in the derived graph; one directory per compute-unit setting.
+                std::fs::create_dir_all(&cache)?;
+                ep = ep.with_model_cache_dir(cache.display());
+            } else {
+                eprintln!("Core ML cache disabled: the graph is compiled on every run (slow)");
+            }
+            builder.with_execution_providers([ep.build().error_on_failure()])?
+        }
         Device::Directml => builder
             .with_memory_pattern(false)?
             .with_parallel_execution(false)?
@@ -212,7 +297,7 @@ pub fn session(
         device.label()
     );
     let session = builder
-        .commit_from_file(path)
+        .commit_from_file(&model_path)
         .context("Load ONNX model / register execution provider")?;
     eprintln!("Model loaded");
     Ok((session, device))

@@ -1,4 +1,95 @@
-# Validation — 2026-11-25 JST
+# Validation
+
+## 2026-12-02 — macOS (Apple Silicon, arm64), Rust 1.97.0
+
+Build and checks: `cargo build --release --locked`, `cargo test --locked` (10 passed),
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`: all pass.
+`download-runtime --backend coreml` fetched `onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl`;
+`devices` reports cpu and coreml available. `download-model` verified the pinned SHA-256.
+
+### Test material
+
+A 2:58 Japanese pop song, 44.1 kHz stereo. Only lalal.ai stems (vocals / no_vocals) were
+available, so the mixture is rebuilt as `vocals + no_vocals` and lalal.ai stems serve as an
+**external reference, not ground truth**. A mixture rebuilt from separated stems may be easier
+to separate than the original master. Audio is not distributed. Excerpt: seconds 40–70.
+
+### Separation agreement with the lalal.ai stems (SDR, higher = closer)
+
+| Input | Vocals | Instrumental |
+|---|---:|---:|
+| 30 s excerpt | 22.26 dB | 24.29 dB |
+| Full song | 22.81 dB | 23.81 dB |
+
+Not yet evaluated by listening. Not a benchmark against isolated studio stems.
+
+### Parity: where the previous "max abs error" failure comes from (30 s excerpt)
+
+Same input, same chunking (8 s, 50% overlap, half-chunk zero padding, Hann OLA).
+
+| Comparison | max abs | RMS | SNR |
+|---|---:|---:|---:|
+| Rust vs Python ONNX Runtime + torch STFT/iSTFT (same ONNX graph) | 8.0e-7 | 3.7e-8 | 132.5 dB |
+| Python ONNX graph vs PyTorch fp32 checkpoint | 1.79e-3 | 1.5e-4 | 60.2 dB |
+| Rust vs PyTorch fp32 checkpoint | 1.79e-3 | 1.5e-4 | 60.2 dB |
+| PyTorch with all weights rounded to fp16 vs fp32 | 2.99e-3 | 1.5e-4 | 60.3 dB |
+| Rust vs PyTorch fp16-rounded weights | 3.00e-3 | 2.1e-4 | 57.3 dB |
+
+- **YAVI's Rust DSP (STFT, iSTFT, chunking, overlap-add) matches a torch implementation to
+  float32 precision.** The whole deviation from the checkpoint comes from the ONNX graph.
+- The deviation is the same size as rounding every weight to fp16, but Rust is *not* closer
+  to the naively fp16-rounded model, so the export differs from naive rounding in which
+  tensors were rounded or how ops were rewritten. The exact cause inside the graph is open.
+- In the ONNX graph, 88 weight tensors (231M values) are float16 and 99 small tensors
+  (372k values, e.g. norm scales and biases) stay float32; the export also splits attention
+  and projections. Rounding *all* PyTorch parameters to fp16 is therefore not the same model.
+- Effect on separation: SDR vs lalal.ai is 22.2615 dB (Rust) vs 22.2627 dB (PyTorch fp32).
+  The 1e-3 peak-error gate still fails; it is kept as is.
+- Tools: `scripts/compare-fp16-weights.py`, `scripts/compare-onnx-dsp.py`
+  (torch 2.15.0, bs-roformer 0.3.10, onnxruntime 1.32.0, Python 3.12).
+
+### Core ML (Apple Silicon GPU)
+
+Root cause of the slow first Core ML attempt: ONNX Runtime's Core ML EP does not support
+`ReduceL2`. The pinned graph has 334 of them, so Core ML got 6062 of 6396 nodes split into
+38 partitions with CPU hops between them, and the graph was compiled from scratch on every run
+(~83 s, 8.7 GB peak). Turning on the EP's compiled-model cache with that 38-partition graph
+**broke later runs** (`Feature ... is required but not specified`), so it is not used.
+
+Fix: for `--device coreml` only, YAVI derives a graph in Rust (`src/onnx_rewrite.rs`) that
+replaces each `ReduceL2(x)` with `Sqrt(ReduceSum(x*x))`. The derived file is SHA-256 pinned
+(`COREML_MODEL_SHA`), stored under `models/coreml/`, and carries a `COREML_CACHE_KEY`.
+Core ML then takes the whole graph as one partition and the compiled cache works.
+CPU/CUDA keep using the original pinned graph.
+
+30 s excerpt, `--device coreml`, default `--coreml-units gpu`:
+
+| Run | Session load | Separation | Wall | Peak RSS |
+|---|---:|---:|---:|---:|
+| CPU EP, 8 threads (reference) | <1 s | 53.9 s | 55 s | 4.0 GB |
+| Core ML, first run (compile + cache) | 82.9 s | 9.5 s | 93.5 s | 9.0 GB |
+| Core ML, cached | 1.3 s | 9.6 s | 11.8 s | 4.5 GB |
+| Core ML `--coreml-units all` (Neural Engine), cached | 26.0 s | 9.7 s | 36.6 s | 10.0 GB |
+| Core ML cached, `--strict-gpu` | 1.4 s | — | 12.2 s | 4.5 GB |
+
+Full song (2:58): CPU 279.8 s / 5.9 GB vs Core ML cached **37.1 s / 4.5 GB**.
+
+- Profile: 9 Core ML partition calls for 9 chunks, 100% of provider time on Core ML,
+  0 CPU-EP nodes; `--strict-gpu` passes.
+- Output vs CPU EP: max abs 2.7e-6 (30 s), 5.1e-7 (full), SNR > 130 dB. SDR vs lalal.ai unchanged.
+- Each compute-unit setting has its own ~3.6 GB cache directory; the derived graph is 443 MB.
+- Core ML decides internal CPU/GPU placement; the profile does not prove every op ran on the GPU.
+- Measured on one Apple Silicon Mac; other Macs, macOS versions and ORT versions are untested.
+
+### Runtime downloader
+
+Wheel SHA-256 digests are now pinned in the binary (`PINNED_WHEELS`), not taken from the
+index response. Re-tested `download-runtime --backend coreml` into a fresh directory on macOS.
+`onnxruntime-directml` 1.32.0 does not exist on PyPI (last release 1.24.4), so
+`--backend directml` now stops with a message to use `--runtime`. CUDA wheels exist only for
+Linux/Windows.
+
+## 2026-11-25 JST — Linux x86_64 (original session)
 
 Final application name and command: **YAVI / yavi**. Rust, version 0.2.0.
 

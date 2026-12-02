@@ -1,6 +1,7 @@
 mod audio;
 mod dsp;
 mod model;
+mod onnx_rewrite;
 mod runtime;
 
 use anyhow::{Context, Result, ensure};
@@ -44,6 +45,17 @@ struct Cli {
     /// Keep the runtime trace in the output directory.
     #[arg(long)]
     profile: bool,
+    /// Compute units Core ML may use (--device coreml/auto on macOS).
+    #[arg(long, value_enum, default_value = "gpu")]
+    coreml_units: model::CoreMlUnits,
+    /// Directory for the derived Core ML graph and compiled-model cache.
+    /// The first Core ML run compiles the graph (about 1.5 min, several GB RAM); later runs reuse it.
+    /// Defaults to `coreml/` next to the model.
+    #[arg(long)]
+    coreml_dir: Option<PathBuf>,
+    /// Disable the Core ML compiled-model cache.
+    #[arg(long)]
+    no_coreml_cache: bool,
 }
 #[derive(Subcommand)]
 enum Command {
@@ -123,6 +135,15 @@ fn run() -> Result<()> {
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let stage = tempfile::tempdir_in(parent)?;
+    let coreml = model::CoreMlOptions {
+        units: args.coreml_units,
+        dir: args
+            .coreml_dir
+            .clone()
+            .unwrap_or_else(|| args.model.parent().unwrap_or(Path::new(".")).join("coreml")),
+        cache: !args.no_coreml_cache,
+    };
+    let load_started = Instant::now();
     let (mut session, device) = model::session(
         &args.model,
         args.device,
@@ -130,7 +151,10 @@ fn run() -> Result<()> {
         args.gpu_id,
         args.strict_gpu,
         &stage.path().join("ort"),
+        &coreml,
     )?;
+    let load_seconds = load_started.elapsed().as_secs_f64();
+    eprintln!("Session ready in {load_seconds:.1}s");
     let mut mixture: Vec<Vec<f32>> = original
         .channels
         .iter()
@@ -186,7 +210,18 @@ fn run() -> Result<()> {
         device == Device::Cpu || gpu_nodes > 0,
         "GPU provider selected but no GPU-provider nodes executed; no output saved. Try --device cpu explicitly"
     );
-    eprintln!("Executed provider nodes: {provider_nodes:?}");
+    // Counts are trace events: a fused Core ML partition counts once per run, so also show time share.
+    let total_us: f64 = provider_us.values().sum();
+    let share: BTreeMap<&str, String> = provider_us
+        .iter()
+        .map(|(p, us)| {
+            (
+                p.as_str(),
+                format!("{:.1}%", 100.0 * us / total_us.max(1.0)),
+            )
+        })
+        .collect();
+    eprintln!("Executed provider events: {provider_nodes:?}; time share: {share:?}");
     if device == Device::Coreml {
         eprintln!(
             "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution."
@@ -198,7 +233,8 @@ fn run() -> Result<()> {
         "model_sha256":model::MODEL_SHA,"device_requested":args.device.label(),"provider_selected":device.label(),
         "gpu_id":args.gpu_id,"strict_gpu":args.strict_gpu,"provider_node_events":provider_nodes,"provider_duration_us":provider_us,
         "sample_rate":original.rate,"model_sample_rate":dsp::RATE,"channels":original.channels.len(),"frames":len,
-        "subtype":"FLOAT","overlap":args.overlap,"separation_seconds":started.elapsed().as_secs_f64()});
+        "subtype":"FLOAT","overlap":args.overlap,"separation_seconds":started.elapsed().as_secs_f64(),"session_load_seconds":load_seconds,
+        "coreml_units":(device == Device::Coreml).then(|| format!("{:?}", args.coreml_units).to_lowercase())});
     std::fs::write(
         stage.path().join("metadata.json"),
         serde_json::to_vec_pretty(&metadata)?,

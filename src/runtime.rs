@@ -7,6 +7,40 @@ use std::{
     time::Duration,
 };
 
+/// SHA-256 of every vendor wheel this build accepts (ONNX Runtime 1.32.0, cp312).
+/// Pinned in the binary so a tampered index entry cannot substitute a different wheel.
+/// `onnxruntime-directml` 1.32.0 is not published on PyPI, so DirectML needs `--runtime`.
+const PINNED_WHEELS: &[(&str, &str)] = &[
+    (
+        "onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl",
+        "d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e",
+    ),
+    (
+        "onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054",
+    ),
+    (
+        "onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8",
+    ),
+    (
+        "onnxruntime-1.32.0-cp312-cp312-win_amd64.whl",
+        "efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40",
+    ),
+    (
+        "onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "09637f3e38a1addc308dec5ef825a36eeb786e9615f45ec76aa29909df5cdd36",
+    ),
+    (
+        "onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_34_aarch64.whl",
+        "44c135429a1a24a5b7fa417dc0164164c34aadc1c6c03273a5b918a1339530f2",
+    ),
+    (
+        "onnxruntime_gpu-1.32.0-cp312-cp312-win_amd64.whl",
+        "d8bc5d7668872889d605c1e7253581e021db7dea41a142ad2ab78d6d96f3f289",
+    ),
+];
+
 /// Extract only the vendor's native libraries from a wheel; never install or run Python.
 pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
     ensure!(
@@ -17,7 +51,10 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
     let package = match backend {
         "cpu" | "coreml" => "onnxruntime",
         "cuda" => "onnxruntime-gpu",
-        "directml" => "onnxruntime-directml",
+        "directml" => bail!(
+            "onnxruntime-directml 1.32.0 is not published on PyPI (its last release is 1.24.4). \
+             Install a DirectML build of ONNX Runtime manually and pass --runtime"
+        ),
         _ => bail!("Choose cpu, coreml, cuda or directml"),
     };
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -55,9 +92,20 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
         url.starts_with("https://files.pythonhosted.org/"),
         "Unexpected wheel download origin"
     );
-    let expected = wheel["digests"]["sha256"]
+    let filename = wheel["filename"]
         .as_str()
-        .context("Missing SHA-256")?;
+        .context("Missing wheel filename")?;
+    let expected = PINNED_WHEELS
+        .iter()
+        .find(|(name, _)| *name == filename)
+        .map(|(_, sha)| *sha)
+        .with_context(|| {
+            format!("Wheel {filename} is not in the pinned list; use --runtime with a manually installed library")
+        })?;
+    ensure!(
+        wheel["digests"]["sha256"].as_str() == Some(expected),
+        "Index digest for {filename} differs from the pinned digest"
+    );
     let mut response = client.get(url).send()?.error_for_status()?;
     let mut tmp = tempfile::tempfile()?;
     let mut hash = Sha256::new();
