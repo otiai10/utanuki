@@ -1,4 +1,4 @@
-use crate::dsp::{BINS, FRAMES};
+use crate::dsp::{BINS, Geometry};
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use ort::{
@@ -18,15 +18,46 @@ use std::{
     time::Duration,
 };
 
-pub const MODEL_URL: &str = "https://huggingface.co/audiojs/mel-roformer/resolve/c1aba02c00a0bee852d6754fe6ede8164f90a4b3/mel-roformer.fp16.onnx";
-pub const MODEL_SHA: &str = "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef";
+/// A pinned spectrum-to-spectrum ONNX graph (input `mix_spec`, output `stems_spec`, [1, 4, 1025, frames]).
+pub struct Spec {
+    pub name: &'static str,
+    /// Where the graph comes from: a pinned download, or a local conversion.
+    pub url: Option<&'static str>,
+    pub how_to_get: &'static str,
+    pub sha: &'static str,
+    /// SHA-256 of the Core ML graph derived by `onnx_rewrite` from this graph.
+    pub coreml_sha: &'static str,
+    pub geometry: Geometry,
+}
 
-pub fn verify(path: &Path) -> Result<()> {
+pub const KIM: Spec = Spec {
+    name: "Kim Vocal 2",
+    url: Some(
+        "https://huggingface.co/audiojs/mel-roformer/resolve/c1aba02c00a0bee852d6754fe6ede8164f90a4b3/mel-roformer.fp16.onnx",
+    ),
+    how_to_get: "run `yavi download-model` first",
+    sha: "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
+    coreml_sha: "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871",
+    geometry: Geometry { chunk: 352800, hop: 441 },
+};
+
+/// unwa BS-RoFormer Leap Xe (vocals). Its weights state no license, so YAVI does not download or
+/// redistribute it; convert it locally with `scripts/convert-leapxe.py` (see VALIDATION.md).
+pub const LEAPXE: Spec = Spec {
+    name: "BS-RoFormer Leap Xe",
+    url: None,
+    how_to_get: "convert it locally with scripts/convert-leapxe.py",
+    sha: LEAPXE_SHA,
+    coreml_sha: LEAPXE_COREML_SHA,
+    geometry: Geometry { chunk: 881559, hop: 512 },
+};
+const LEAPXE_SHA: &str = "fc6957eafe807ddeab48ec9a7d91c42f74ee3094d30f8a16b01718e1cd073a8d";
+const LEAPXE_COREML_SHA: &str =
+    "10c3a4a2cdbae953a4ff42c0317e2adb56a25aa44b4e3fa64d3ebacd9a3518d4";
+
+pub fn verify(spec: &Spec, path: &Path) -> Result<()> {
     let mut reader = File::open(path).with_context(|| {
-        format!(
-            "Open model {}; run `yavi download-model` first",
-            path.display()
-        )
+        format!("Open {} model {}; {}", spec.name, path.display(), spec.how_to_get)
     })?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 1024 * 1024];
@@ -38,15 +69,20 @@ pub fn verify(path: &Path) -> Result<()> {
         hash.update(&buffer[..n]);
     }
     ensure!(
-        format!("{:x}", hash.finalize()) == MODEL_SHA,
-        "Model SHA-256 mismatch; expected the pinned Kim Vocal 2 ONNX graph"
+        format!("{:x}", hash.finalize()) == spec.sha,
+        "{} SHA-256 mismatch for {}; expected the pinned ONNX graph",
+        spec.name,
+        path.display()
     );
     Ok(())
 }
 
-pub fn download(path: &Path) -> Result<()> {
+pub fn download(spec: &Spec, path: &Path) -> Result<()> {
+    let url = spec
+        .url
+        .with_context(|| format!("{} is not downloadable; {}", spec.name, spec.how_to_get))?;
     if path.exists() {
-        verify(path)?;
+        verify(spec, path)?;
         eprintln!("Model already cached and verified");
         return Ok(());
     }
@@ -60,7 +96,7 @@ pub fn download(path: &Path) -> Result<()> {
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(1800))
         .build()?;
-    let mut response = client.get(MODEL_URL).send()?.error_for_status()?;
+    let mut response = client.get(url).send()?.error_for_status()?;
     let mut buf = vec![0; 1024 * 1024];
     let mut bytes = 0u64;
     loop {
@@ -75,7 +111,7 @@ pub fn download(path: &Path) -> Result<()> {
         }
     }
     tmp.flush()?;
-    verify(tmp.path())?;
+    verify(spec, tmp.path())?;
     tmp.persist_noclobber(path)?;
     eprintln!("Saved verified model: {}", path.display());
     Ok(())
@@ -172,9 +208,6 @@ pub struct CoreMlOptions {
 
 /// Bump when the rewrite changes; it is part of the derived-model and cache key.
 const COREML_REWRITE: &str = "l2v1";
-/// SHA-256 of the derived graph produced by `onnx_rewrite` from the pinned model.
-pub const COREML_MODEL_SHA: &str =
-    "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871";
 
 fn sha256_file(path: &Path) -> Result<String> {
     let mut reader = File::open(path)?;
@@ -186,23 +219,24 @@ fn sha256_file(path: &Path) -> Result<String> {
 /// Derive (once) the Core ML-compatible graph from the verified pinned model.
 /// Returns the derived model path and the compiled-model cache directory.
 fn coreml_model(
+    spec: &Spec,
     original: &Path,
     opts: &CoreMlOptions,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let key = format!("{}{}", &MODEL_SHA[..16], COREML_REWRITE);
+    let key = format!("{}{}", &spec.sha[..16], COREML_REWRITE);
     let dir = opts.dir.join(&key);
     let derived = dir.join("model.onnx");
     let cache = dir.join(format!("{:?}", opts.units).to_lowercase());
-    if derived.is_file() && sha256_file(&derived)? == COREML_MODEL_SHA {
+    if derived.is_file() && sha256_file(&derived)? == spec.coreml_sha {
         return Ok((derived, cache));
     }
-    eprintln!("Preparing Core ML graph (ReduceL2 -> Sqrt(ReduceSum(x*x)))");
+    eprintln!("Preparing Core ML graph for {} (ReduceL2 -> Sqrt(ReduceSum(x*x)), cache key)", spec.name);
     let bytes = std::fs::read(original)?;
     let (out, count) = crate::onnx_rewrite::rewrite_reduce_l2(&bytes, &key)?;
     drop(bytes);
     let sha = format!("{:x}", Sha256::digest(&out));
     ensure!(
-        sha == COREML_MODEL_SHA,
+        sha == spec.coreml_sha,
         "Derived Core ML graph SHA-256 mismatch ({sha}, {count} nodes rewritten)"
     );
     std::fs::create_dir_all(&dir)?;
@@ -213,7 +247,9 @@ fn coreml_model(
     Ok((derived, cache))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn session(
+    spec: &Spec,
     path: &Path,
     requested: Device,
     threads: usize,
@@ -262,7 +298,7 @@ pub fn session(
             .build()
             .error_on_failure()])?,
         Device::Coreml => {
-            let (derived, cache) = coreml_model(path, coreml)?;
+            let (derived, cache) = coreml_model(spec, path, coreml)?;
             model_path = derived;
             let mut ep = CoreMLExecutionProvider::default()
                 .with_compute_units(coreml.units.into())
@@ -292,7 +328,8 @@ pub fn session(
         builder = builder.with_config_entry("session.disable_cpu_ep_fallback", "1")?;
     }
     eprintln!(
-        "Requested {}, selected {} (GPU execution is checked from the runtime profile)",
+        "{}: requested {}, selected {} (GPU execution is checked from the runtime profile)",
+        spec.name,
         requested.label(),
         device.label()
     );
@@ -303,32 +340,34 @@ pub fn session(
     Ok((session, device))
 }
 
-pub fn infer(session: &mut Session, spec: Vec<f32>) -> Result<Vec<f32>> {
+pub fn infer(session: &mut Session, geometry: Geometry, spec: Vec<f32>) -> Result<Vec<f32>> {
+    let frames = geometry.frames();
+    ensure!(spec.len() == geometry.spec_len(), "Unexpected spectrum size");
     let mut planar = vec![0.0f32; spec.len()];
     for f in 0..BINS {
         for c in 0..2 {
-            for t in 0..FRAMES {
+            for t in 0..frames {
                 for ri in 0..2 {
-                    planar[((c * 2 + ri) * BINS + f) * FRAMES + t] =
-                        spec[((f * 2 + c) * FRAMES + t) * 2 + ri];
+                    planar[((c * 2 + ri) * BINS + f) * frames + t] =
+                        spec[((f * 2 + c) * frames + t) * 2 + ri];
                 }
             }
         }
     }
-    let tensor = Tensor::from_array(([1usize, 4, BINS, FRAMES], planar))?;
+    let tensor = Tensor::from_array(([1usize, 4, BINS, frames], planar))?;
     let outputs = session.run(ort::inputs!["mix_spec"=>tensor])?;
     let (shape, values) = outputs[0].try_extract_tensor::<f32>()?;
     ensure!(
-        shape[..] == [1, 4, BINS as i64, FRAMES as i64],
+        shape[..] == [1, 4, BINS as i64, frames as i64],
         "Unexpected spectrum shape: {shape:?}"
     );
     let mut result = vec![0.0f32; spec.len()];
     for f in 0..BINS {
         for c in 0..2 {
-            for t in 0..FRAMES {
+            for t in 0..frames {
                 for ri in 0..2 {
-                    result[((f * 2 + c) * FRAMES + t) * 2 + ri] =
-                        values[((c * 2 + ri) * BINS + f) * FRAMES + t];
+                    result[((f * 2 + c) * frames + t) * 2 + ri] =
+                        values[((c * 2 + ri) * BINS + f) * frames + t];
                 }
             }
         }

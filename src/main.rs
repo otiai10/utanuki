@@ -5,7 +5,7 @@ mod onnx_rewrite;
 mod runtime;
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use model::Device;
 use std::{
     collections::BTreeMap,
@@ -26,8 +26,18 @@ struct Cli {
     input: Option<PathBuf>,
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Which model(s) separate the vocals. `auto` uses the ensemble when the Leap Xe graph exists, else Kim.
+    #[arg(long, value_enum, default_value = "auto")]
+    preset: Preset,
+    /// Kim Vocal 2 ONNX graph.
     #[arg(long, default_value = "models/kim-vocal-2.onnx")]
     model: PathBuf,
+    /// Locally converted BS-RoFormer Leap Xe graph (scripts/convert-leapxe.py; not downloadable).
+    #[arg(long, default_value = "models/leapxe-vocals.onnx")]
+    leapxe_model: PathBuf,
+    /// Ensemble weight of Kim; Leap Xe gets the rest. Vocals = w*Kim + (1-w)*LeapXe.
+    #[arg(long, default_value_t = 0.3)]
+    kim_weight: f32,
     /// Explicit ONNX Runtime shared library (otherwise ORT_DYLIB_PATH / system library).
     #[arg(long)]
     runtime: Option<PathBuf>,
@@ -57,6 +67,14 @@ struct Cli {
     #[arg(long)]
     no_coreml_cache: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Preset {
+    Auto,
+    Kim,
+    Leapxe,
+    Ensemble,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Download native ONNX Runtime libraries only; no Python installation.
@@ -90,7 +108,7 @@ fn run() -> Result<()> {
             );
             return Ok(());
         }
-        Some(Command::DownloadModel { output }) => return model::download(&output),
+        Some(Command::DownloadModel { output }) => return model::download(&model::KIM, &output),
         Some(Command::Devices { runtime }) => {
             model::init(runtime.as_deref())?;
             for (name, available) in model::available() {
@@ -126,8 +144,33 @@ fn run() -> Result<()> {
         output.display()
     );
     let original = audio::read(&input)?;
-    // Validate input and model before loading any runtime/GPU resources.
-    model::verify(&args.model)?;
+    ensure!(
+        args.kim_weight.is_finite() && (0.0..=1.0).contains(&args.kim_weight),
+        "--kim-weight must be 0..=1"
+    );
+    let preset = match args.preset {
+        Preset::Auto if args.leapxe_model.is_file() => Preset::Ensemble,
+        Preset::Auto => {
+            eprintln!(
+                "Using Kim Vocal 2 only; {} not found (see scripts/convert-leapxe.py for the more accurate ensemble)",
+                args.leapxe_model.display()
+            );
+            Preset::Kim
+        }
+        p => p,
+    };
+    let models: Vec<(&model::Spec, &Path, f32)> = match preset {
+        Preset::Kim => vec![(&model::KIM, args.model.as_path(), 1.0)],
+        Preset::Leapxe => vec![(&model::LEAPXE, args.leapxe_model.as_path(), 1.0)],
+        _ => vec![
+            (&model::KIM, args.model.as_path(), args.kim_weight),
+            (&model::LEAPXE, args.leapxe_model.as_path(), 1.0 - args.kim_weight),
+        ],
+    };
+    // Validate input and models before loading any runtime/GPU resources.
+    for (spec, path, _) in &models {
+        model::verify(spec, path)?;
+    }
     model::init(args.runtime.as_deref())?;
     let parent = output
         .parent()
@@ -143,18 +186,6 @@ fn run() -> Result<()> {
             .unwrap_or_else(|| args.model.parent().unwrap_or(Path::new(".")).join("coreml")),
         cache: !args.no_coreml_cache,
     };
-    let load_started = Instant::now();
-    let (mut session, device) = model::session(
-        &args.model,
-        args.device,
-        args.threads,
-        args.gpu_id,
-        args.strict_gpu,
-        &stage.path().join("ort"),
-        &coreml,
-    )?;
-    let load_seconds = load_started.elapsed().as_secs_f64();
-    eprintln!("Session ready in {load_seconds:.1}s");
     let mut mixture: Vec<Vec<f32>> = original
         .channels
         .iter()
@@ -164,10 +195,85 @@ fn run() -> Result<()> {
         mixture.push(mixture[0].clone());
     }
     let started = Instant::now();
-    let separated = dsp::separate(&mixture, args.overlap, |spec| {
-        model::infer(&mut session, spec)
-    })?;
-    let mut vocals: Vec<Vec<f32>> = separated
+    let mut blended = vec![vec![0.0f32; mixture[0].len()]; 2];
+    let mut reports = Vec::new();
+    let mut device = args.device;
+    for (i, (spec, path, weight)) in models.iter().enumerate() {
+        let profile_dir = stage.path().join(format!("ort{i}"));
+        let load_started = Instant::now();
+        let (mut session, selected) = model::session(
+            spec,
+            path,
+            args.device,
+            args.threads,
+            args.gpu_id,
+            args.strict_gpu,
+            &profile_dir,
+            &coreml,
+        )?;
+        device = selected;
+        let load_seconds = load_started.elapsed().as_secs_f64();
+        eprintln!("{} session ready in {load_seconds:.1}s", spec.name);
+        let model_started = Instant::now();
+        let separated = dsp::separate(&mixture, args.overlap, spec.geometry, |s| {
+            model::infer(&mut session, spec.geometry, s)
+        })?;
+        let separation_seconds = model_started.elapsed().as_secs_f64();
+        for (out, channel) in blended.iter_mut().zip(&separated) {
+            for (o, v) in out.iter_mut().zip(channel) {
+                *o += weight * v;
+            }
+        }
+        let trace = session.end_profiling()?;
+        drop(session);
+        let events: serde_json::Value = serde_json::from_reader(std::fs::File::open(&trace)?)?;
+        let mut provider_us: BTreeMap<String, f64> = BTreeMap::new();
+        let mut provider_nodes: BTreeMap<String, u64> = BTreeMap::new();
+        for event in events.as_array().context("Invalid runtime trace")? {
+            if let Some(provider) = event.pointer("/args/provider").and_then(|v| v.as_str()) {
+                *provider_us.entry(provider.into()).or_default() +=
+                    event["dur"].as_f64().unwrap_or(0.0);
+                *provider_nodes.entry(provider.into()).or_default() += 1;
+            }
+        }
+        let gpu_nodes = provider_nodes
+            .iter()
+            .filter(|(p, _)| p.as_str() != "CPUExecutionProvider")
+            .map(|(_, v)| *v)
+            .sum::<u64>();
+        ensure!(
+            selected == Device::Cpu || gpu_nodes > 0,
+            "GPU provider selected but no GPU-provider nodes executed; no output saved. Try --device cpu explicitly"
+        );
+        // Counts are trace events: a fused Core ML partition counts once per run, so also show time share.
+        let total_us: f64 = provider_us.values().sum();
+        let share: BTreeMap<&str, String> = provider_us
+            .iter()
+            .map(|(p, us)| {
+                (
+                    p.as_str(),
+                    format!("{:.1}%", 100.0 * us / total_us.max(1.0)),
+                )
+            })
+            .collect();
+        eprintln!(
+            "{}: {separation_seconds:.1}s; executed provider events: {provider_nodes:?}; time share: {share:?}",
+            spec.name
+        );
+        if args.profile {
+            std::fs::copy(&trace, stage.path().join(format!("profile-{i}.json")))?;
+        }
+        reports.push(serde_json::json!({"model":spec.name,"model_sha256":spec.sha,"weight":weight,
+            "chunk":spec.geometry.chunk,"stft_hop":spec.geometry.hop,"provider_selected":selected.label(),
+            "provider_node_events":provider_nodes,"provider_duration_us":provider_us,
+            "session_load_seconds":load_seconds,"separation_seconds":separation_seconds}));
+    }
+    if device == Device::Coreml {
+        eprintln!(
+            "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution."
+        );
+    }
+    let mut vocals: Vec<Vec<f32>> = blended
         .iter()
         .map(|c| audio::resample(c, dsp::RATE, original.rate))
         .collect();
@@ -190,63 +296,28 @@ fn run() -> Result<()> {
         .zip(&vocals)
         .map(|(x, v)| x.iter().zip(v).map(|(a, b)| a - b).collect())
         .collect();
-    let trace = session.end_profiling()?;
-    let events: serde_json::Value = serde_json::from_reader(std::fs::File::open(&trace)?)?;
-    let mut provider_us: BTreeMap<String, f64> = BTreeMap::new();
-    let mut provider_nodes: BTreeMap<String, u64> = BTreeMap::new();
-    for event in events.as_array().context("Invalid runtime trace")? {
-        if let Some(provider) = event.pointer("/args/provider").and_then(|v| v.as_str()) {
-            *provider_us.entry(provider.into()).or_default() +=
-                event["dur"].as_f64().unwrap_or(0.0);
-            *provider_nodes.entry(provider.into()).or_default() += 1;
-        }
-    }
-    let gpu_nodes = provider_nodes
-        .iter()
-        .filter(|(p, _)| p.as_str() != "CPUExecutionProvider")
-        .map(|(_, v)| *v)
-        .sum::<u64>();
-    ensure!(
-        device == Device::Cpu || gpu_nodes > 0,
-        "GPU provider selected but no GPU-provider nodes executed; no output saved. Try --device cpu explicitly"
-    );
-    // Counts are trace events: a fused Core ML partition counts once per run, so also show time share.
-    let total_us: f64 = provider_us.values().sum();
-    let share: BTreeMap<&str, String> = provider_us
-        .iter()
-        .map(|(p, us)| {
-            (
-                p.as_str(),
-                format!("{:.1}%", 100.0 * us / total_us.max(1.0)),
-            )
-        })
-        .collect();
-    eprintln!("Executed provider events: {provider_nodes:?}; time share: {share:?}");
-    if device == Device::Coreml {
-        eprintln!(
-            "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution."
-        );
-    }
     audio::write(&stage.path().join("vocals.wav"), &vocals, original.rate)?;
     audio::write(&stage.path().join("instrumental.wav"), &rest, original.rate)?;
-    let metadata = serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"model":"Kim Vocal 2",
-        "model_sha256":model::MODEL_SHA,"device_requested":args.device.label(),"provider_selected":device.label(),
-        "gpu_id":args.gpu_id,"strict_gpu":args.strict_gpu,"provider_node_events":provider_nodes,"provider_duration_us":provider_us,
+    let preset_label = format!("{preset:?}").to_lowercase();
+    let metadata = serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"preset":preset_label,"models":reports,
+        "device_requested":args.device.label(),"provider_selected":device.label(),
+        "gpu_id":args.gpu_id,"strict_gpu":args.strict_gpu,
         "sample_rate":original.rate,"model_sample_rate":dsp::RATE,"channels":original.channels.len(),"frames":len,
-        "subtype":"FLOAT","overlap":args.overlap,"separation_seconds":started.elapsed().as_secs_f64(),"session_load_seconds":load_seconds,
+        "subtype":"FLOAT","overlap":args.overlap,"separation_seconds":started.elapsed().as_secs_f64(),
         "coreml_units":(device == Device::Coreml).then(|| format!("{:?}", args.coreml_units).to_lowercase())});
     std::fs::write(
         stage.path().join("metadata.json"),
         serde_json::to_vec_pretty(&metadata)?,
     )?;
-    if args.profile {
-        std::fs::copy(&trace, stage.path().join("profile.json"))?;
-    }
     // Atomic directory reservation prevents accidental overwrites, including concurrent runs.
     std::fs::create_dir(&output)?;
+    let profiles: Vec<String> = (0..models.len())
+        .filter(|_| args.profile)
+        .map(|i| format!("profile-{i}.json"))
+        .collect();
     for file in ["vocals.wav", "instrumental.wav", "metadata.json"]
         .into_iter()
-        .chain(args.profile.then_some("profile.json"))
+        .chain(profiles.iter().map(String::as_str))
     {
         std::fs::rename(stage.path().join(file), output.join(file))?;
     }
