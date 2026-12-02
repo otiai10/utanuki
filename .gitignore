@@ -1,0 +1,10 @@
+/target/
+/models/
+/runtime/
+/*_stems/
+*.onnx
+*.ckpt
+*.wav
+*.npy
+.venv/
+__pycache__/

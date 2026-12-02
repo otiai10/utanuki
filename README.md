@@ -1,0 +1,157 @@
+# YAVI — Yet Another Vocal Isolator
+
+**Rust製のローカル音源分離CLI。歌入りの音源からボーカルと伴奏を出力します。**
+Kim Vocal 2 (Mel-Band RoFormer) + ONNX Runtime。利用時にPython/PyTorchは不要です。
+音源はアップロードしません。モデル取得後はオフラインで使えます。
+
+## Build and run
+
+Rust stable、ONNX Runtime 1.32以上の共有ライブラリ、約464MBのモデルが必要です。
+ONNX RuntimeはC/C++製です。アプリと音声処理はRustですが、完全なpure Rustではありません。
+
+```sh
+git clone https://github.com/otiai10/yavi.git
+cd yavi
+cargo build --release --locked
+./target/release/yavi download-runtime --backend cpu
+# 表示されたパスを ORT_DYLIB_PATH に設定（または各コマンドに --runtime を指定）
+./target/release/yavi download-model
+./target/release/yavi song.wav -o result
+```
+
+`cargo install --path . --locked` で `yavi` をPATHに配置できます。
+モデルの既定パスは作業ディレクトリの `models/kim-vocal-2.onnx`。
+別の場所なら `--model /absolute/path/kim-vocal-2.onnx` を指定します。
+`--runtime /absolute/path/libonnxruntime.so`（Macは `.dylib`、Windowsは `.dll`）でも
+ランタイムを指定できます。
+`download-runtime` はMicrosoftのPyPI配布wheelからネイティブ共有ライブラリだけを抽出します。
+Pythonのインストール・起動はしません。配布メタデータのSHA-256を検証し、出典を保存します。
+該当OS/アーキテクチャ/バックエンドの1.32.0パッケージがない場合は、手動導入を案内して停止します。
+ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--version` はランタイムなしで動きます。
+
+WAV、FLAC、MP3、OGG/Vorbis、AAC/M4A等をSymphoniaでデコードします。
+全てのコーデック・コンテナの組み合わせを検証したわけではありません。
+暗号化された音源、マルチチャンネル、空の音源には対応しません。
+
+## GPU
+
+既定の `--device auto` はランタイムで利用可能なCUDA、Core ML（Mac）、
+DirectML（Windows）の順で選び、なければCPUを明示表示して使います。
+「利用可能」はランタイムに含まれることを意味し、ドライバやハードウェアが正常な保証ではありません。
+選択したGPUの初期化に失敗した場合は停止し、CPUへ黙って切り替えません。
+
+| Hardware | Option | Runtime requirements |
+|---|---|---|
+| NVIDIA | `--device cuda --gpu-id 0` | CUDA EP付きONNX Runtime、互換NVIDIAドライバ・CUDA・cuDNN |
+| Apple Silicon / Mac | `--device coreml` | Core ML EP付きONNX Runtime、対応macOS |
+| Windows AMD / Intel / NVIDIA | `--device directml --gpu-id 0` | DirectML EP付きONNX Runtime、対応DX12 GPU |
+| CPU | `--device cpu --threads 4` | CPU版ONNX Runtime |
+
+```sh
+# NVIDIA/Linux: compatible CUDA/cuDNN/driver installation required
+yavi download-runtime --backend cuda --output runtime-cuda
+# 表示された共有ライブラリを ORT_DYLIB_PATH に設定してから:
+yavi song.flac --device cuda --profile -o stems
+
+# Mac: download the official macOS runtime, then inspect EP availability
+yavi download-runtime --backend coreml --output runtime-coreml
+yavi devices
+yavi song.wav --device coreml --profile -o stems
+
+# CPU fallbackを必要とするONNXノードがあれば停止
+yavi song.wav --device cuda --strict-gpu -o strict-stems
+```
+
+Windowsは `yavi download-runtime --backend directml --output runtime-directml`、または
+[ONNX Runtime公式](https://onnxruntime.ai/docs/install/) のDirectML対応ランタイムを使ってください。
+CPU版ライブラリを入れるだけではGPUは使えません。
+
+同じ推論セッションを全区間で再利用し、固定長8秒の入力を順次GPUへ渡します。
+重みを区間ごとに読み直しません。既定50%オーバーラップ、float32推論です。
+音声デコード、リサンプル、STFT/iSTFT、WAV出力はCPUのRust処理です。
+長い音源の全音声と結果はRAMに保持するため、長時間録音ではRAM使用量が増えます。
+
+**GPU処理を検証可能にしています。** 実行プロファイルからプロバイダ別のノード実行回数と
+累積時間を集計して表示・保存します。GPUを選択したのにGPUプロバイダの実行が0件なら失敗します。
+一部ノードだけCPUに回ることは通常モードでは許容し、内訳を表示します。
+`--strict-gpu` はONNX RuntimeのCPU EPへの委譲を禁止します。
+Core ML内部でのCPU/GPUスケジューリングはAppleが決めるため、Core ML EPの実行を
+「全演算がGPU上」とは解釈しません。初期設定はCPUAndGPU、MLProgramです。
+プロバイダ時間はトレース上の累積イベント時間であり、GPU利用率や実時間の高速化率ではありません。
+
+**実機検証済みなのはLinux/CPUです。CUDA・Core ML・DirectMLでの速度・音質は未検証です。**
+GPU性能はモデルの対応演算、ドライバ、VRAM、ランタイムに依存します。
+
+## Output
+
+```text
+result/
+  vocals.wav
+  instrumental.wav
+  metadata.json
+  profile.json       # --profile指定時のみ
+```
+
+- 32bit float WAV。非可逆圧縮や自動音量正規化はしません。
+- 入力のサンプルレート、長さ、モノラル/ステレオを維持します。
+- 内部は44.1kHzステレオ。異なる入力はRustの帯域制限付きsincで変換します。
+- 伴奏は「元の入力 − 推定ボーカル」。加算すると浮動小数点精度で原音に戻ります。
+- 元がMP3の場合、既に失われた情報は復元できません。分離誤差や声・楽器の漏れは起こり得ます。
+- float WAVは±1を超えるピークを保持します。再生・整数PCM変換時は必要に応じてゲインを下げてください。
+- 出力先が存在すれば停止し、上書きしません。
+- `--overlap 0.5` が既定。0〜0.875で変更できます。大きいほど処理回数が増えます。
+
+## Model provenance
+
+Model: [Kim Vocal 2 / KimberleyJSN](https://huggingface.co/KimberleyJSN/melbandroformer)
+
+- Original checkpoint SHA-256: `87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e`
+- ONNX graph: [audiojs/mel-roformer](https://huggingface.co/audiojs/mel-roformer)
+- Revision: `c1aba02c00a0bee852d6754fe6ede8164f90a4b3`
+- ONNX SHA-256: `adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef`
+- Model graph interface: `mix_spec [1,4,1025,801]` → `stems_spec [1,4,1025,801]` (L real / L imag / R real / R imag)
+
+ダウンロード・実行時にSHA-256を検証します。任意のONNXモデルをそのまま差し替える機能ではありません。
+重みはfloat16で格納され、推論計算はfloat32です。元のfloat32重みとの差は丸め誤差を含みます。
+時間方向のAttentionを分割するGPU向け変換版を採用し、巨大な一時テンソルを避けます。
+STFT/iSTFTはRustFFTで実装。モデル提供元のPythonドライバは実行しません。
+Python試作版に合わせ、追加のDC除去はせず、ゼロパディングと正規化Hann overlap-addを使用します。
+そのためONNX配布元の既定ドライバと完全に同じ音声処理ではありません。
+
+## Development
+
+```sh
+cargo fmt --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+通常テストはモデルもランタイムもダウンロードしません。
+`tests/cli.rs` と各モジュールでFFTの往復、区間境界、リサンプルの通過域/折返し抑制、
+float WAV、異常値、ハッシュ不一致、上書き防止を検証します。
+
+`scripts/reference_engine.py` と `scripts/compare-reference.py` は**開発時だけのPython比較用**です。
+元のPyTorchモデルとRust出力を比較できます。比較用PyTorchはメモリ節約のためSDPAを使います。利用時の依存関係ではありません。
+この比較は44.1kHzステレオ、既定オーバーラップで行い、リサンプラの違いを除外します。
+
+```sh
+pip install torch bs-roformer==0.3.10 huggingface-hub numpy scipy soundfile
+yavi sample.wav --device cpu -o sample_stems
+python scripts/compare-reference.py sample.wav sample_stems/vocals.wav
+```
+
+比較スクリプトの既定は厳密な最大絶対差0.001・SNR 40dBです。今回のfloat16重みは
+最大差0.00208だったため、既定の厳密条件には不合格です。差を隠すために閾値は変更していません。
+必要な精度に応じて `--max-abs-error` と `--min-snr-db` を明示指定できます。
+検証範囲と実測値は [VALIDATION.md](VALIDATION.md) を参照してください。
+GitHub ActionsはLinux/macOS/Windowsのビルド・テストとバイナリアーティファクトを用意します。
+アーティファクトにはモデル・ランタイムを同梱しません。
+
+## License and credits
+
+Application: MIT. Weights are separately downloaded, not committed to this repository.
+
+- Kimberley Jensen: Kim Vocal 2 (MIT at pinned source revision)
+- lucidrains/BS-RoFormer: model architecture
+- audiojs/mel-roformer: GPU-oriented ONNX export and float16 weights (MIT)
+- ONNX Runtime, RustFFT, Symphonia and other crates retain their own licenses.
