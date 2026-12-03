@@ -21,7 +21,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # rustup is preinstalled on GitHub-hosted runners; no third-party action touches release binaries.
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Tag matches the workspace version
         shell: bash
         run: |
