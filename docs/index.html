@@ -143,10 +143,10 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
       <h1>utanuki</h1>
       <p class="lead">歌入りの音源を、ボーカルと伴奏に分けます。<br>処理はすべて手元のマシンの GPU で行い、音源はどこにもアップロードしません。</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/otiai10/utanuki/releases">ダウンロード</a>
+        <a class="btn primary" href="https://github.com/otiai10/utanuki/releases/latest">ダウンロード</a>
         <a class="btn ghost" href="#start">ソースからビルド</a>
       </div>
-      <p class="note">最初のバイナリリリースは準備中です。今は Rust でビルドして使えます。</p>
+      <p class="note">macOS（Apple Silicon）、Linux（x86_64）、Windows（x86_64）向けのコマンドライン版です。モデルは初回に取得します。</p>
     </div>
     <div class="tanuki"><img src="utanuki.png" alt="ヘッドホンをつけて頭に葉っぱをのせた、ドット絵のたぬき" width="622" height="640"></div>
   </div>
@@ -188,7 +188,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
   <section id="start" aria-labelledby="st">
     <h2 id="st">使い方</h2>
     <ol class="steps">
-      <li><div><h3>入手する</h3><p><a href="https://github.com/otiai10/utanuki/releases">Releases</a> から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、<code>xattr -d com.apple.quarantine utanuki</code> で解除できます（署名はまだしていません）。</p>
+      <li><div><h3>入手する</h3><p><a href="https://github.com/otiai10/utanuki/releases/latest">最新のリリース</a>から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、<code>xattr -d com.apple.quarantine utanuki</code> で解除できます（署名はまだしていません）。</p>
 <pre><code>git clone https://github.com/otiai10/utanuki.git
 cd utanuki
 cargo build --release --locked</code></pre></div></li>
