@@ -4,9 +4,8 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-/// The data directory: `UTANUKI_HOME` when set, otherwise
-/// `~/Library/Application Support/utanuki` (macOS), `%APPDATA%\utanuki` (Windows),
-/// or `$XDG_DATA_HOME/utanuki` / `~/.local/share/utanuki` (elsewhere).
+/// The data directory: `UTANUKI_HOME` when set, otherwise `.utanuki` in the home directory
+/// (`HOME`, or `USERPROFILE` on Windows) on every platform, so instructions need no per-OS paths.
 pub fn data_dir() -> Result<PathBuf> {
     let var = |name| {
         std::env::var_os(name)
@@ -16,20 +15,10 @@ pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = var("UTANUKI_HOME") {
         return Ok(dir);
     }
-    let base = if cfg!(target_os = "windows") {
-        var("APPDATA").context("APPDATA is not set; set UTANUKI_HOME")?
-    } else {
-        let home = || var("HOME").context("HOME is not set; set UTANUKI_HOME");
-        if cfg!(target_os = "macos") {
-            home()?.join("Library/Application Support")
-        } else {
-            match var("XDG_DATA_HOME").filter(|p| p.is_absolute()) {
-                Some(dir) => dir,
-                None => home()?.join(".local/share"),
-            }
-        }
-    };
-    Ok(base.join("utanuki"))
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    Ok(var(home)
+        .with_context(|| format!("{home} is not set; set UTANUKI_HOME"))?
+        .join(".utanuki"))
 }
 
 /// Where `utanuki setup` puts the ONNX Runtime libraries.

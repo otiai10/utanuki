@@ -17,6 +17,10 @@ pub trait Reporter {
     fn chunk_done(&self) {}
     /// Separation with the current model finished.
     fn finish(&self) {}
+    /// A download of `label` has received `done` bytes of `total` (unknown when the server does
+    /// not say). Verification and unpacking after the last byte are announced with
+    /// [`Reporter::busy`].
+    fn download(&self, _label: &str, _done: u64, _total: Option<u64>) {}
 }
 
 /// A reporter that ignores everything.

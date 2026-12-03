@@ -1,3 +1,4 @@
+use crate::Reporter;
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -70,7 +71,7 @@ pub fn installed(dir: &Path) -> Option<(PathBuf, String)> {
 
 /// Make `dir` hold the runtime for `backend`: keep it when it already does, otherwise download it
 /// and only then replace what was there. Returns the library and whether it was downloaded.
-pub fn ensure(backend: &str, dir: &Path) -> Result<(PathBuf, bool)> {
+pub fn ensure(backend: &str, dir: &Path, reporter: &dyn Reporter) -> Result<(PathBuf, bool)> {
     if let Some((library, have)) = installed(dir) {
         if have == backend {
             return Ok((library, false));
@@ -80,7 +81,7 @@ pub fn ensure(backend: &str, dir: &Path) -> Result<(PathBuf, bool)> {
     if fresh.exists() {
         std::fs::remove_dir_all(&fresh)?;
     }
-    download(backend, &fresh)?;
+    download(backend, &fresh, reporter)?;
     if dir.exists() {
         std::fs::remove_dir_all(dir)?;
     }
@@ -90,7 +91,7 @@ pub fn ensure(backend: &str, dir: &Path) -> Result<(PathBuf, bool)> {
 }
 
 /// Extract only the vendor's native libraries from a wheel; never install or run Python.
-pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
+pub fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<PathBuf> {
     ensure!(
         !output.exists(),
         "Runtime destination exists: {}",
@@ -155,9 +156,12 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
         "Index digest for {filename} differs from the pinned digest"
     );
     let mut response = client.get(url).send()?.error_for_status()?;
+    let total = response.content_length();
     let mut tmp = tempfile::tempfile()?;
     let mut hash = Sha256::new();
     let mut buf = vec![0u8; 1024 * 1024];
+    let mut bytes = 0u64;
+    reporter.download("ONNX Runtime", 0, total);
     loop {
         let n = response.read(&mut buf)?;
         if n == 0 {
@@ -165,56 +169,63 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
         }
         hash.update(&buf[..n]);
         tmp.write_all(&buf[..n])?;
+        bytes += n as u64;
+        reporter.download("ONNX Runtime", bytes, total);
     }
-    ensure!(
-        format!("{:x}", hash.finalize()) == expected,
-        "Runtime wheel checksum mismatch"
-    );
-    let mut zip = zip::ZipArchive::new(tmp)?;
-    let parent = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    let stage = tempfile::tempdir_in(parent)?;
-    let mut main = None;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        let name = entry.name().to_string();
-        let file = Path::new(&name)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        if name.contains("/capi/")
-            && (file.starts_with("libonnxruntime")
-                || file == "onnxruntime.dll"
-                || file.starts_with("onnxruntime_providers_"))
-        {
-            let mut dest = File::create(stage.path().join(file))?;
-            std::io::copy(&mut entry, &mut dest)?;
-            if is_library(file) {
-                main = Some(file.to_string());
+    reporter.busy("Verifying and unpacking ONNX Runtime");
+    let unpacked = (|| {
+        ensure!(
+            format!("{:x}", hash.finalize()) == expected,
+            "Runtime wheel checksum mismatch"
+        );
+        let mut zip = zip::ZipArchive::new(tmp)?;
+        let parent = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::create_dir_all(parent)?;
+        let stage = tempfile::tempdir_in(parent)?;
+        let mut main = None;
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i)?;
+            let name = entry.name().to_string();
+            let file = Path::new(&name)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            if name.contains("/capi/")
+                && (file.starts_with("libonnxruntime")
+                    || file == "onnxruntime.dll"
+                    || file.starts_with("onnxruntime_providers_"))
+            {
+                let mut dest = File::create(stage.path().join(file))?;
+                std::io::copy(&mut entry, &mut dest)?;
+                if is_library(file) {
+                    main = Some(file.to_string());
+                }
+            }
+            if name.ends_with("/LICENSE") || name.ends_with("/ThirdPartyNotices.txt") {
+                let mut dest = File::create(stage.path().join(file))?;
+                std::io::copy(&mut entry, &mut dest)?;
             }
         }
-        if name.ends_with("/LICENSE") || name.ends_with("/ThirdPartyNotices.txt") {
-            let mut dest = File::create(stage.path().join(file))?;
-            std::io::copy(&mut entry, &mut dest)?;
+        let main = main
+            .context("Vendor package contains no standalone runtime library for this platform")?;
+        std::fs::write(
+            stage.path().join("provenance.json"),
+            serde_json::to_vec_pretty(
+                &serde_json::json!({"package":package,"backend":backend,"library":main,"version":"1.32.0","wheel":wheel["filename"],"sha256":expected}),
+            )?,
+        )?;
+        std::fs::create_dir(output)?;
+        for entry in std::fs::read_dir(stage.path())? {
+            let e = entry?;
+            std::fs::rename(e.path(), output.join(e.file_name()))?;
         }
-    }
-    let main =
-        main.context("Vendor package contains no standalone runtime library for this platform")?;
-    std::fs::write(
-        stage.path().join("provenance.json"),
-        serde_json::to_vec_pretty(
-            &serde_json::json!({"package":package,"backend":backend,"library":main,"version":"1.32.0","wheel":wheel["filename"],"sha256":expected}),
-        )?,
-    )?;
-    std::fs::create_dir(output)?;
-    for entry in std::fs::read_dir(stage.path())? {
-        let e = entry?;
-        std::fs::rename(e.path(), output.join(e.file_name()))?;
-    }
-    Ok(output.join(main).canonicalize()?)
+        Ok(output.join(main).canonicalize()?)
+    })();
+    reporter.idle();
+    unpacked
 }
 
 #[cfg(test)]

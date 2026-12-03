@@ -12,7 +12,8 @@ use std::{
 };
 
 /// Which model(s) separate the vocals.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum Preset {
     /// The ensemble when the Leap Xe graphs exist, else Kim alone.
