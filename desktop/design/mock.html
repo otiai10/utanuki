@@ -1,0 +1,383 @@
+<title>utanuki Desktop</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one app window centred on a desk surface; the window has a sidebar of runs and a main pane that steps through 選ぶ → 分離中 → 完了. */
+:root {
+  --desk: #e4e7ea;
+  --win: #ffffff;
+  --side: #f3f4f6;
+  --line: #d9dde2;
+  --fg: #1d2329;
+  --muted: #66707a;
+  --accent: #2f6f62;      /* moss: the app's one colour */
+  --accent-soft: #e2efeb;
+  --vocal: #2f6f62;
+  --inst: #8a6a3d;
+  --warn: #9a5b00;
+  --track: #e9ecef;
+  --font-ui: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --desk: #111416; --win: #1b1f23; --side: #161a1d; --line: #2c3237; --fg: #e6e9ec; --muted: #98a2ab;
+  --accent: #6cc0ab; --accent-soft: #1f3530; --vocal: #6cc0ab; --inst: #d0a868; --warn: #e0a040; --track: #2a3035;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --desk: #111416; --win: #1b1f23; --side: #161a1d; --line: #2c3237; --fg: #e6e9ec; --muted: #98a2ab;
+  --accent: #6cc0ab; --accent-soft: #1f3530; --vocal: #6cc0ab; --inst: #d0a868; --warn: #e0a040; --track: #2a3035;
+  color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--desk); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.6;
+  padding-block: 24px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.note { max-width: 960px; margin: 0 auto 14px; color: var(--muted); font-size: 13px; }
+.note b { color: var(--fg); font-weight: 700; }
+
+.window { max-width: 960px; margin: 0 auto; background: var(--win); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.14); overflow: hidden; }
+.titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--side); }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
+.titlebar .name { flex: 1; text-align: center; font-weight: 700; font-size: 13px; margin-right: 52px; }
+.body { display: grid; grid-template-columns: 220px 1fr; height: 600px; }
+main { overflow-y: auto; overscroll-behavior: contain; }
+.set-head { position: sticky; top: -22px; margin: -22px -26px 0; padding: 14px 26px 12px; background: var(--win); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 1; }
+aside { background: var(--side); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+aside h3 { font-size: 11px; letter-spacing: .08em; color: var(--muted); margin: 4px 8px 6px; font-weight: 500; }
+.run { padding: 8px 10px; border-radius: 8px; font-size: 13px; min-width: 0; }
+.run.current { background: var(--accent-soft); }
+.run .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run .s { color: var(--muted); font-size: 11.5px; font-family: var(--font-num); }
+aside .spacer { flex: 1; }
+.settings-link { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--muted); padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.settings-link:hover, .settings-link.on { background: var(--accent-soft); color: var(--fg); }
+.set-group { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.set-group h4 { margin: 0; font-size: 13px; }
+.set-row { display: grid; grid-template-columns: 170px minmax(0,1fr) auto; gap: 12px; align-items: center; }
+.set-row .k { color: var(--muted); font-size: 12.5px; }
+.set-row .v { font-family: var(--font-num); font-size: 12.5px; word-break: break-all; min-width: 0; }
+.ok { color: var(--accent); font-weight: 700; }
+.set-row select { font: inherit; font-size: 12.5px; color: var(--fg); background: var(--win); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+main { padding: 22px 26px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+
+.steps { display: flex; gap: 6px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.steps span { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); }
+.steps span.on { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+
+.drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; display: flex; gap: 14px; align-items: center; }
+.drop .icon { width: 44px; height: 44px; border-radius: 8px; background: var(--accent-soft); display: grid; place-items: center; flex: none; }
+.drop .file { font-weight: 700; word-break: break-all; }
+.drop .meta { color: var(--muted); font-size: 12.5px; font-family: var(--font-num); }
+.drop .change { margin-left: auto; }
+
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+legend { font-weight: 700; margin-bottom: 6px; }
+.choice { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.opt { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; display: grid; gap: 2px; }
+.opt input { position: absolute; opacity: 0; }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.opt .h { font-weight: 700; }
+.opt .d { color: var(--muted); font-size: 12.5px; }
+details { border-top: 1px solid var(--line); padding-top: 10px; }
+summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.adv { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 10px; }
+.adv label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.adv select, .adv input { font: inherit; font-family: var(--font-num); color: var(--fg); background: var(--win); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+
+.actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+button { font: inherit; border-radius: 8px; padding: 8px 18px; border: 1px solid var(--line); background: var(--win); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--win); font-weight: 700; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { color: var(--muted); font-size: 12.5px; }
+
+.model { display: grid; gap: 6px; }
+.model .row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.model .label { font-weight: 700; }
+.model .status { font-family: var(--font-num); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bar { height: 8px; background: var(--track); border-radius: 99px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .2s linear; }
+.bar.wait i { width: 30%; opacity: .45; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .bar.wait i { animation: none; } }
+.total { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px; font-family: var(--font-num); font-size: 13px; flex-wrap: wrap; gap: 8px; }
+.log { font-family: var(--font-num); font-size: 11.5px; color: var(--muted); background: var(--side); border-radius: 8px; padding: 10px 12px; max-height: 120px; overflow: auto; white-space: pre-wrap; }
+
+.stem { display: grid; grid-template-columns: 110px minmax(0,1fr) auto; gap: 14px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.stem .n { font-weight: 700; }
+.stem .n small { display: block; color: var(--muted); font-weight: 400; font-family: var(--font-num); font-size: 11.5px; }
+.stem canvas { width: 100%; height: 44px; display: block; }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; }
+.fact { background: var(--side); border-radius: 8px; padding: 10px 12px; }
+.fact .k { color: var(--muted); font-size: 11.5px; }
+.fact .v { font-family: var(--font-num); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr); height: 640px; }
+  .set-head { top: -18px; margin: -18px -16px 0; padding: 12px 16px; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; overflow-x: auto; }
+  aside h3 { display: none; }
+  .run { flex: none; max-width: 180px; }
+  aside .spacer { display: none; }
+  .settings-link { width: auto; flex: none; }
+  .set-row { grid-template-columns: 1fr; gap: 2px; }
+  main { padding: 18px 16px; }
+  .choice, .adv, .facts { grid-template-columns: 1fr 1fr; }
+  .stem { grid-template-columns: 1fr; }
+}
+@media (max-width: 420px) { .choice, .adv { grid-template-columns: 1fr; } }
+</style>
+
+<p class="note"><b>画面イメージ（モック）です。</b>実際の分離は行わず、時間を早送りして流れだけを再現しています。ファイル名と数値は例です。</p>
+
+<div class="window" role="application" aria-label="utanuki デスクトップのモック">
+  <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="name">utanuki</span></div>
+  <div class="body">
+    <aside>
+      <h3>履歴</h3>
+      <div class="run current"><div class="t" id="sideName">ray-utakata.wav</div><div class="s" id="sideState">未実行</div></div>
+      <div class="run"><div class="t">例: demo-song.flac</div><div class="s">完了 · 14m02s</div></div>
+      <div class="run"><div class="t">例: live-take.m4a</div><div class="s">完了 · 9m48s</div></div>
+      <div class="spacer"></div>
+      <button class="settings-link" type="button" id="openSettings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>設定</button>
+    </aside>
+
+    <main>
+      <div class="steps" aria-label="進み具合"><span id="st0" class="on">1 曲を選ぶ</span><span id="st1">2 分離中</span><span id="st2">3 完了</span></div>
+
+      <!-- 1: setup -->
+      <section id="setup" style="display:grid;gap:18px">
+        <div class="drop">
+          <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--accent)"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+          <div style="min-width:0">
+            <div class="file">ray-utakata.wav</div>
+            <div class="meta">5:23 · 44100 Hz · 2ch · WAV</div>
+          </div>
+          <button class="change" type="button">別の曲…</button>
+        </div>
+
+        <fieldset>
+          <legend>分離のしかた</legend>
+          <div class="choice">
+            <label class="opt"><input type="radio" name="preset" id="pEns" value="ens" checked><span class="h">アンサンブル（推奨）</span><span class="d">Kim Vocal 2 と Leap Xe を合成。いちばん精度が高く、時間がかかります。</span></label>
+            <label class="opt"><input type="radio" name="preset" id="pKim" value="kim"><span class="h">Kim Vocal 2 のみ</span><span class="d">1 モデルだけで分離。速いぶん、精度は少し下がります。</span></label>
+          </div>
+        </fieldset>
+
+        <details>
+          <summary>詳細設定</summary>
+          <div class="adv">
+            <label for="ov">重なり<select id="ov"><option>0.75（既定）</option><option>0.5</option><option>0.875</option></select></label>
+            <label for="kw">Kim の重み<input id="kw" value="0.15"></label>
+            <label for="dev">実行先<select id="dev"><option>自動（Core ML / GPU）</option><option>CPU</option></select></label>
+          </div>
+        </details>
+
+        <div class="actions">
+          <button class="primary" type="button" id="go">分離をはじめる</button>
+          <span class="hint" id="estimate">目安: 約 14 分（5:23 の曲、アンサンブル、Apple M シリーズ）</span>
+        </div>
+      </section>
+
+      <!-- 2: running -->
+      <section id="running" hidden style="display:grid;gap:16px">
+        <div class="model" id="m1">
+          <div class="row"><span class="label">[1/2] Kim Vocal 2</span><span class="status" id="m1s">待機中</span></div>
+          <div class="bar" id="m1b"><i></i></div>
+        </div>
+        <div class="model" id="m2">
+          <div class="row"><span class="label">[2/2] BS-RoFormer Leap Xe</span><span class="status" id="m2s">待機中</span></div>
+          <div class="bar" id="m2b"><i></i></div>
+        </div>
+        <div class="total"><span id="tot">全体 0%</span><span id="eta">経過 0s · 残り 約 —</span></div>
+        <div class="log" id="log" aria-live="polite"></div>
+        <div class="actions">
+          <button type="button" id="cancel">中止</button>
+          <span class="hint">中止しても、途中のファイルは出力先に残りません。</span>
+        </div>
+      </section>
+
+      <!-- 3: done -->
+      <section id="done" hidden style="display:grid;gap:14px">
+        <div class="stem"><div class="n">ボーカル<small>vocals.wav</small></div><canvas id="wv" aria-label="ボーカルの波形（例）"></canvas><button type="button">▶ 再生</button></div>
+        <div class="stem"><div class="n">伴奏<small>instrumental.wav</small></div><canvas id="wi" aria-label="伴奏の波形（例）"></canvas><button type="button">▶ 再生</button></div>
+        <div class="facts">
+          <div class="fact"><div class="k">かかった時間</div><div class="v" id="fTime">14m02s</div></div>
+          <div class="fact"><div class="k">分離のしかた</div><div class="v" id="fPreset">Kim 0.15 + Leap Xe 0.85</div></div>
+          <div class="fact"><div class="k">実行先</div><div class="v">Core ML</div></div>
+          <div class="fact"><div class="k">GPU 側の時間比</div><div class="v">例: 97.8%</div></div>
+        </div>
+        <div class="actions">
+          <button class="primary" type="button">Finder で表示</button>
+          <button type="button" id="again">別の曲を分離</button>
+          <span class="hint">保存先: ray-utakata_stems/</span>
+        </div>
+      </section>
+      <!-- settings -->
+      <section id="settings" hidden style="display:grid;gap:16px">
+        <div class="set-head"><span style="font-weight:700;font-size:16px">設定</span><button type="button" id="closeSettingsTop">戻る</button></div>
+        <div class="set-group">
+          <h4>モデル</h4>
+          <div class="set-row"><span class="k">Kim Vocal 2</span><span class="v">models/kim-vocal-2.onnx <span class="ok">✓ 検証済み</span></span><button type="button">再取得</button></div>
+          <div class="set-row"><span class="k">BS-RoFormer Leap Xe</span><span class="v">models/leapxe/ <span class="ok">✓ 検証済み</span></span><button type="button">場所を変更…</button></div>
+          <div class="hint">Leap Xe はライセンスが未確認のため同梱しません。手元で変換したものを指定します。</div>
+        </div>
+        <div class="set-group">
+          <h4>実行環境</h4>
+          <div class="set-row"><span class="k">ONNX Runtime</span><span class="v">1.32.0（Core ML 対応）</span><button type="button">変更…</button></div>
+          <div class="set-row"><span class="k">実行先</span><span class="v"><select id="sDev"><option>自動（Core ML / GPU）</option><option>CPU</option></select></span><span></span></div>
+          <div class="set-row"><span class="k">Core ML キャッシュ</span><span class="v">例: 3.1 GB</span><button type="button">削除</button></div>
+        </div>
+        <div class="set-group">
+          <h4>既定値</h4>
+          <div class="set-row"><span class="k">分離のしかた</span><span class="v"><select id="sPreset"><option>アンサンブル（推奨）</option><option>Kim Vocal 2 のみ</option></select></span><span></span></div>
+          <div class="set-row"><span class="k">保存先</span><span class="v">元の曲と同じフォルダ（曲名_stems/）</span><button type="button">変更…</button></div>
+        </div>
+        <div class="set-group">
+          <h4>このアプリについて</h4>
+          <div class="set-row"><span class="k">utanuki</span><span class="v">0.2.0 · MIT License</span><button type="button">全文</button></div>
+          <div class="set-row"><span class="k">Kim Vocal 2</span><span class="v">重み: Kimberley Jensen（MIT）<br>ONNX 変換・float16: audiojs/mel-roformer（MIT）</span><span></span></div>
+          <div class="set-row"><span class="k">BS-RoFormer Leap Xe</span><span class="v">重み: unwa (pcunwa)<br><span style="color:var(--warn)">ライセンス表記なし（作者に確認中）· 同梱・再配布はしていません</span></span><span></span></div>
+          <div class="set-row"><span class="k">モデル構造</span><span class="v">lucidrains/BS-RoFormer（MIT）</span><span></span></div>
+          <div class="set-row"><span class="k">ONNX Runtime</span><span class="v">Microsoft · MIT License<br>ThirdPartyNotices を含む</span><button type="button">全文</button></div>
+          <div class="set-row"><span class="k">そのほかのライブラリ</span><span class="v">RustFFT、Symphonia、hound ほか Rust crate</span><button type="button">一覧</button></div>
+        </div>
+        <div class="set-group">
+          <h4>引用（Citation）</h4>
+          <div class="hint" style="color:var(--fg)">研究や作品で使うときは、次の論文を引用してください。</div>
+          <div class="v" style="font-family:var(--font-num);font-size:12px;display:grid;gap:8px">
+            <div>Ju-Chiang Wang, Wei-Tsung Lu, Minz Won. “Mel-Band RoFormer for Music Source Separation.” arXiv:2310.01809, 2023.</div>
+            <div>Wei-Tsung Lu, Ju-Chiang Wang, Qiuqiang Kong, Yun-Ning Hung. “Music Source Separation with Band-Split RoPE Transformer.” arXiv:2309.02612, 2023.</div>
+          </div>
+          <div class="actions"><button type="button" id="copyBib">BibTeX をコピー</button><span class="hint" id="copyMsg"></span></div>
+        </div>
+        <div class="actions"><button type="button" id="closeSettings">戻る</button></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let timer = null, t0 = 0;
+const fmt = s => { s = Math.round(s); return s >= 60 ? `${Math.floor(s/60)}m${String(s%60).padStart(2,'0')}s` : `${s}s`; };
+let current = 0;
+function show(step) {
+  current = step;
+  $('settings').hidden = true; $('openSettings').classList.remove('on');
+  document.querySelector('.steps').hidden = false;
+  ['setup','running','done'].forEach((id,i) => { $(id).hidden = i !== step; $('st'+i).classList.toggle('on', i === step); });
+}
+function openSettings() {
+  ['setup','running','done'].forEach(id => $(id).hidden = true);
+  document.querySelector('.steps').hidden = true;
+  $('settings').hidden = false; $('openSettings').classList.add('on');
+}
+function closeSettings() {
+  $('settings').hidden = true; $('openSettings').classList.remove('on');
+  document.querySelector('.steps').hidden = false;
+  ['setup','running','done'].forEach((id,i) => $(id).hidden = i !== current);
+  if (current === 2) draw();
+}
+function log(line) { const l = $('log'); l.textContent += (l.textContent ? '\n' : '') + line; l.scrollTop = l.scrollHeight; }
+
+function start() {
+  const ens = $('pEns').checked;
+  // Simulated plan: real seconds of a 5:23 song, played back 40x faster.
+  const plan = ens
+    ? [{ id: 'm1', name: 'Kim Vocal 2', load: 6, chunks: 26, per: 8 }, { id: 'm2', name: 'BS-RoFormer Leap Xe', load: 20, chunks: 75, per: 8 }]
+    : [{ id: 'm1', name: 'Kim Vocal 2', load: 6, chunks: 26, per: 8 }];
+  $('m2').hidden = !ens;
+  $('m1').querySelector('.label').textContent = ens ? '[1/2] Kim Vocal 2' : '[1/1] Kim Vocal 2';
+  ['m1','m2'].forEach(m => { $(m+'s').textContent = '待機中'; $(m+'b').className = 'bar'; $(m+'b').firstChild.style.width = '0'; });
+  $('log').textContent = '';
+  log('入力: 5m23s, 44100 Hz, 2ch; ' + plan.map(p => `${p.name} (${p.chunks} chunks)`).join(' + '));
+  show(1); $('sideState').textContent = '分離中…';
+  const total = plan.reduce((a,p) => a + p.load + p.chunks * p.per, 0);
+  const speed = 40; t0 = performance.now();
+  let lastPhase = '';
+  timer = setInterval(() => {
+    const el = (performance.now() - t0) / 1000 * speed;
+    let acc = 0, done = true;
+    for (const p of plan) {
+      const s = $(p.id+'s'), b = $(p.id+'b');
+      const local = el - acc;
+      if (local < 0) { done = false; break; }
+      if (local < p.load) {
+        b.className = 'bar wait'; s.textContent = '読み込み中（初回は Core ML のコンパイルで数分かかります）';
+        if (lastPhase !== p.id+'load') { log(`${p.name}: 読み込み中`); lastPhase = p.id+'load'; }
+        done = false; break;
+      }
+      b.className = 'bar';
+      const c = Math.min(p.chunks, (local - p.load) / p.per);
+      b.firstChild.style.width = (100 * c / p.chunks) + '%';
+      if (c < p.chunks) {
+        const left = (p.chunks - c) * p.per;
+        s.textContent = `チャンク ${Math.floor(c)}/${p.chunks} · 残り 約 ${fmt(left)}`;
+        if (lastPhase !== p.id+'run') { log(`${p.name}: Core ML で実行（読み込み ${p.load}s）`); lastPhase = p.id+'run'; }
+        done = false; break;
+      }
+      s.textContent = `完了 · ${fmt(p.load + p.chunks * p.per)}`;
+      if (lastPhase !== p.id+'done') { log(`${p.name}: ${p.chunks} チャンクを分離しました`); lastPhase = p.id+'done'; }
+      acc += p.load + p.chunks * p.per;
+    }
+    const shown = Math.min(el, total);
+    $('tot').textContent = `全体 ${Math.floor(100 * shown / total)}%`;
+    $('eta').textContent = `経過 ${fmt(shown)} · 残り 約 ${fmt(total - shown)}`;
+    if (done || el >= total) {
+      clearInterval(timer); timer = null;
+      $('fTime').textContent = fmt(total);
+      $('fPreset').textContent = ens ? 'Kim 0.15 + Leap Xe 0.85' : 'Kim Vocal 2 のみ';
+      $('sideState').textContent = '完了 · ' + fmt(total);
+      show(2); draw();
+    }
+  }, 100);
+}
+
+function wave(canvas, color, seed, voc) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr); g.fillStyle = color;
+  let r = seed;
+  const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let x = 0; x < w; x += 2) {
+    const phrase = voc ? Math.max(0, Math.sin(x / 38) * 0.9 + 0.2) : 0.55 + 0.25 * Math.sin(x / 90);
+    const a = Math.max(0.03, phrase * (0.45 + 0.55 * rnd())) * h / 2;
+    g.fillRect(x, h / 2 - a, 1.4, a * 2);
+  }
+}
+function draw() {
+  const cs = getComputedStyle(document.documentElement);
+  wave($('wv'), cs.getPropertyValue('--vocal').trim(), 7, true);
+  wave($('wi'), cs.getPropertyValue('--inst').trim(), 11, false);
+}
+
+$('go').addEventListener('click', start);
+$('openSettings').addEventListener('click', () => $('settings').hidden ? openSettings() : closeSettings());
+$('closeSettings').addEventListener('click', closeSettings);
+$('closeSettingsTop').addEventListener('click', closeSettings);
+$('openSettings').addEventListener('click', () => { document.querySelector('main').scrollTop = 0; });
+const BIB = `@article{wang2023melroformer,
+  title={Mel-Band RoFormer for Music Source Separation},
+  author={Wang, Ju-Chiang and Lu, Wei-Tsung and Won, Minz},
+  journal={arXiv preprint arXiv:2310.01809},
+  year={2023}
+}
+@article{lu2023bsroformer,
+  title={Music Source Separation with Band-Split RoPE Transformer},
+  author={Lu, Wei-Tsung and Wang, Ju-Chiang and Kong, Qiuqiang and Hung, Yun-Ning},
+  journal={arXiv preprint arXiv:2309.02612},
+  year={2023}
+}`;
+$('copyBib').addEventListener('click', () => {
+  navigator.clipboard.writeText(BIB).then(() => { $('copyMsg').textContent = 'コピーしました'; }, () => { $('copyMsg').textContent = 'コピーできませんでした'; });
+});
+$('cancel').addEventListener('click', () => { clearInterval(timer); timer = null; $('sideState').textContent = '中止'; show(0); });
+$('again').addEventListener('click', () => { $('sideState').textContent = '未実行'; show(0); });
+document.querySelectorAll('input[name=preset]').forEach(r => r.addEventListener('change', () => {
+  $('estimate').textContent = $('pEns').checked ? '目安: 約 14 分（5:23 の曲、アンサンブル、Apple M シリーズ）' : '目安: 約 4 分（5:23 の曲、Kim のみ、Apple M シリーズ）';
+}));
+window.addEventListener('resize', () => { if (!$('done').hidden) draw(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!$('done').hidden) draw(); });
+</script>
