@@ -101,7 +101,7 @@ fn run() -> Result<()> {
     match args.command {
         Some(Command::Setup { backend }) => return setup(&backend),
         Some(Command::DownloadRuntime { backend, output }) => {
-            let path = runtime::download(&backend, &output)?;
+            let path = runtime::download(&backend, &output, &progress::Terminal::default())?;
             println!(
                 "Runtime ready: {}\nUse --runtime \"{}\" or set ORT_DYLIB_PATH",
                 path.display(),
@@ -184,7 +184,11 @@ fn setup(backend: &str) -> Result<()> {
             other
         }
     };
-    let (library, downloaded) = runtime::ensure(backend, &paths::runtime_dir()?)?;
+    let (library, downloaded) = runtime::ensure(
+        backend,
+        &paths::runtime_dir()?,
+        &progress::Terminal::default(),
+    )?;
     println!(
         "  {} {}",
         if downloaded {

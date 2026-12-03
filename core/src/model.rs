@@ -143,7 +143,10 @@ pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()>
         .url
         .with_context(|| format!("{} is not downloadable; {}", spec.name, spec.how_to_get))?;
     if path.exists() {
-        verify(spec, path)?;
+        reporter.busy(&format!("Verifying {}", spec.name));
+        let verified = verify(spec, path);
+        reporter.idle();
+        verified?;
         reporter.log("Model already cached and verified");
         return Ok(());
     }
@@ -158,8 +161,10 @@ pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()>
         .timeout(Duration::from_secs(1800))
         .build()?;
     let mut response = client.get(url).send()?.error_for_status()?;
+    let total = response.content_length();
     let mut buf = vec![0; 1024 * 1024];
     let mut bytes = 0u64;
+    reporter.download(spec.name, 0, total);
     loop {
         let n = response.read(&mut buf)?;
         if n == 0 {
@@ -167,18 +172,20 @@ pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()>
         }
         tmp.write_all(&buf[..n])?;
         bytes += n as u64;
-        if bytes / (64 * 1024 * 1024) != (bytes - n as u64) / (64 * 1024 * 1024) {
-            reporter.log(&format!("Downloaded {} MiB", bytes / 1024 / 1024));
-        }
+        reporter.download(spec.name, bytes, total);
     }
     tmp.flush()?;
-    verify(spec, tmp.path())?;
+    reporter.busy(&format!("Verifying {}", spec.name));
+    let verified = verify(spec, tmp.path());
+    reporter.idle();
+    verified?;
     tmp.persist_noclobber(path)?;
     reporter.log(&format!("Saved verified model: {}", path.display()));
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum Device {
     Auto,
@@ -246,7 +253,8 @@ pub fn available() -> Vec<(&'static str, bool)> {
 }
 
 /// Which Apple compute units Core ML may use for the nodes assigned to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum CoreMlUnits {
     /// CPU + GPU (default).

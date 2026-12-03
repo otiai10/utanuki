@@ -107,13 +107,20 @@ impl Task {
 pub struct Terminal {
     spinner: RefCell<Option<ProgressBar>>,
     task: RefCell<Option<Task>>,
+    /// The byte bar of the download in progress, and its label.
+    download: RefCell<Option<(String, ProgressBar)>>,
 }
+
+const MIB: u64 = 1024 * 1024;
 
 impl Reporter for Terminal {
     fn log(&self, msg: &str) {
         log(msg);
     }
     fn busy(&self, msg: &str) {
+        if let Some((_, bar)) = self.download.borrow_mut().take() {
+            bar.finish_and_clear();
+        }
         *self.spinner.borrow_mut() = Some(spinner(msg.to_string()));
     }
     fn idle(&self) {
@@ -138,5 +145,28 @@ impl Reporter for Terminal {
         if let Some(t) = self.task.borrow_mut().take() {
             t.finish();
         }
+    }
+    fn download(&self, label: &str, done: u64, total: Option<u64>) {
+        let mut slot = self.download.borrow_mut();
+        if slot.as_ref().is_none_or(|(l, _)| l != label) {
+            let bar = multi().add(match total {
+                Some(t) => ProgressBar::new(t),
+                None => ProgressBar::no_length(),
+            });
+            bar.set_style(
+                ProgressStyle::with_template(
+                    "{prefix} [{bar:32}] {bytes}/{total_bytes}  {bytes_per_sec}, ~{eta} left",
+                )
+                .expect("template")
+                .progress_chars("=> "),
+            );
+            bar.set_prefix(label.to_string());
+            *slot = Some((label.to_string(), bar));
+        }
+        let (_, bar) = slot.as_ref().expect("set above");
+        if !interactive() && done / (64 * MIB) != bar.position() / (64 * MIB) {
+            log(format!("{label}: downloaded {} MiB", done / MIB));
+        }
+        bar.set_position(done);
     }
 }

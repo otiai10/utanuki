@@ -27,14 +27,9 @@ cargo build --release --locked
 
 `cargo install --path command --locked` で `utanuki` をPATHに配置できます。
 
-`utanuki setup` は ONNX Runtime とモデル（約464MB）を、ユーザーごとのデータディレクトリに取得します。
+`utanuki setup` は ONNX Runtime とモデル（約464MB）を、ホームディレクトリの `~/.utanuki/` に取得します（Windowsは `%USERPROFILE%\.utanuki\`）。
 一度済ませれば、どのディレクトリからでも `utanuki song.wav` で動きます。再実行しても、取得済みなら検証だけして終わります。
-
-| OS | データディレクトリ |
-|---|---|
-| macOS | `~/Library/Application Support/utanuki/` |
-| Linux | `$XDG_DATA_HOME/utanuki/`（未設定なら `~/.local/share/utanuki/`） |
-| Windows | `%APPDATA%\utanuki\` |
+デスクトップアプリも同じ場所を使います。
 
 環境変数 `UTANUKI_HOME` で場所を変えられます。中身は `runtime/` と `models/` です。
 
@@ -67,8 +62,8 @@ Leap Xe の重みには利用条件の記載がないため、utanukiはダウ�
 ```sh
 # scripts/convert-leapxe.py 冒頭のURLから ckpt と yaml を DIR に取得してから
 pip install torch==2.15.0 bs-roformer==0.3.10 rotary-embedding-torch==0.9.2 onnx==1.23.2 onnxruntime==1.32.0 einops==0.8.2 pyyaml numpy
-# 出力先は utanuki setup が最後に表示するパス（Macなら ~/Library/Application Support/utanuki/models/leapxe）
-python scripts/convert-leapxe.py DIR "$HOME/Library/Application Support/utanuki/models/leapxe"   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
+# 出力先はデータディレクトリの models/leapxe（utanuki setup が最後に表示するパス）
+python scripts/convert-leapxe.py DIR ~/.utanuki/models/leapxe   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
 ./target/release/utanuki song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.15
 ```
 
@@ -196,6 +191,23 @@ Model: [BS-RoFormer Leap Xe / unwa](https://huggingface.co/pcunwa/BS-Roformer-Le
 - 利用条件の記載なし。変換は各自の環境で行い、変換物を配布しないこと。学習データは公表されていません。
 - `scripts/convert-leapxe.py` の変換結果（`manifest.txt`）のSHA-256をバイナリに固定。同じ環境での再変換はバイト単位で一致しました。
 - 推論はMSST（Music-Source-Separation-Training）の既定に合わせ、DC成分を0にし、iSTFTの長さを区切り長にそろえます。
+
+## Desktop app
+
+`desktop/` は同じエンジンを使うデスクトップアプリ（Tauri v2 + React、macOS / Windows）です。
+初回セットアップ（ランタイムの種類を選べます）、曲のドラッグ＆ドロップ、進捗と残り時間、試聴、Finder / エクスプローラーでの表示、詳細設定を画面から行えます。
+画面は日本語と英語に対応し、OSの言語で初期表示を選びます。モデルはデータディレクトリだけから読み、作業ディレクトリの `models/` は見ません。
+実行中の分離は止められません。Linux版のアプリはありません。
+
+```sh
+cd desktop
+pnpm install
+pnpm tauri dev            # 開発用に起動
+pnpm tauri build          # .app / .dmg（Windowsは .msi / .exe）を作成
+```
+
+ルートの `cargo build` / `cargo test` はアプリをビルドしません（workspace の `default-members` は core と command）。
+文言は `desktop/src/i18n/` の辞書にあり、日本語の辞書にあるキーが英語にないと型チェックで失敗します。
 
 ## Development
 
