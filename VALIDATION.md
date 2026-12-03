@@ -18,6 +18,8 @@ checkpoints (`scripts/eval/`).
 | 0.3 Kim + 0.7 Leap Xe, Leap Xe at 8 s | 12.56 | — | — |
 
 The 0.3 weight was chosen on the same 50 clips it is reported on, so 12.99 is optimistic.
+The two ensemble rows and the 8 s Leap Xe row were computed from cached estimates that were lost
+with a temporary directory; only the per-model result files for the first two rows survive.
 Leap Xe's training data is not published; overlap with MUSDB18 cannot be ruled out.
 The ensemble was also approved by listening on one song (the user's reference).
 
@@ -44,13 +46,15 @@ the unsplit network). Two conversions produced the same manifest SHA-256.
 | Leap Xe as one graph, Core ML | — | machine ran out of memory | — |
 | Leap Xe split, all 34 graphs loaded on Core ML | — | killed by the guard at 47 GB | 34% |
 | Ensemble CPU, split, `--threads 8` | 926 s | 5.9 GB | 79% |
-| Ensemble Core ML, split, first run (compiles 34 graphs) | 349 s | 6.5 GB | 77% |
+| Ensemble Core ML, empty cache (compiles Kim and 34 graphs) | 447 s | 8.1 GB | 78% |
+| Ensemble Core ML, Kim cached, Leap Xe compiling | 349 s | 6.5 GB | 77% |
 | Ensemble Core ML, split, cached | 287 s | 4.2 GB | 78% |
 
 The one-graph CPU peak is not explained by live tensors (a trace-based estimate is about 2 GB);
 RSS grows with each large intermediate through the first two layers and then plateaus.
 Splitting bounds each run's working set regardless of the cause. Peak footprint for a single
 time-attention graph grows with its batch (6 bands: 1.7 GB, 15 bands: 4.1 GB on CPU).
+`--strict-gpu` fails for Leap Xe on Core ML: the time-attention graphs keep a few nodes on the CPU EP.
 Measurements ran under a watchdog that kills the process when system free memory drops below 35–45%.
 
 ## 2026-12-02 — macOS (Apple Silicon, arm64), Rust 1.97.0

@@ -33,13 +33,14 @@ ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--vers
 ### 高精度アンサンブル（Leap Xe、ローカル変換）
 
 `models/leapxe/` があると既定（`--preset auto`）で Kim 0.3 + Leap Xe 0.7 の重み付き平均になります。
-MUSDB18-HQ 50曲の45秒区間でボーカルSDRが Kim単体 12.28 dB → 12.99 dB（[VALIDATION.md](VALIDATION.md)）。
+MUSDB18-HQ 50曲の45秒区間（PyTorchでの参照評価）でボーカルSDRが Kim単体 12.28 dB → 12.99 dB。
+重み0.3は同じ50区間で選んだため楽観的な値です（[VALIDATION.md](VALIDATION.md)）。
 Leap Xe の重みには利用条件の記載がないため、YAVIはダウンロード・同梱・再配布をしません。
 自分の環境で一度だけ変換します（開発時のみPythonを使用。変換物は公開しないでください）。
 
 ```sh
 # scripts/convert-leapxe.py 冒頭のURLから ckpt と yaml を DIR に取得してから
-pip install torch==2.15.0 bs-roformer==0.3.10 onnx onnxruntime==1.32.0 pyyaml einops
+pip install torch==2.15.0 bs-roformer==0.3.10 rotary-embedding-torch==0.9.2 onnx==1.23.2 onnxruntime==1.32.0 einops==0.8.2 pyyaml numpy
 python scripts/convert-leapxe.py DIR models/leapxe   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
 ./target/release/yavi song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.3
 ```
@@ -48,11 +49,13 @@ Leap Xe は約20秒区切り（短くすると精度が落ちるため）で、�
 分けて順に実行します。各Transformerは固定バッチ（帯域6本、フレーム287個）ずつ処理するので、
 メモリは区切り長ではなくバッチで決まります。1本のグラフではCPUで約17GB使い、Core MLではMacが落ちました。
 Core MLでは同時に1つのグラフだけを読み込みます（読み込み済みのCore MLモデルは作業領域を保持するため）。
+バッチは変換時に決まり、変換結果のSHA-256を固定しているため、利用時には変更できません。
+`--strict-gpu` はLeap Xeでは使えません（一部ノードがCore ML非対応でCPUに回るため）。
 
 | 2分58秒の曲（Apple Silicon、48GB） | 時間 | ピークメモリ（phys footprint） |
 |---|---:|---:|
 | アンサンブル CPU（`--threads 8`） | 15分26秒 | 5.9 GB |
-| アンサンブル Core ML 初回（34グラフをコンパイル） | 5分49秒 | 6.5 GB |
+| アンサンブル Core ML 初回（キャッシュなし。Kimと34グラフをコンパイル） | 7分27秒 | 8.1 GB |
 | アンサンブル Core ML 2回目以降 | 4分47秒 | 4.2 GB |
 | （参考）上記のうちKimの区間処理 Core ML | 33〜39秒 | — |
 

@@ -7,12 +7,14 @@ Download (pinned revision) into one directory:
   https://huggingface.co/pcunwa/BS-Roformer-Leap/resolve/4e47d6662ae82eaa8b4ac4329fe66099a843b48e/Xe/bs_leap_xe_voc.ckpt
   https://huggingface.co/pcunwa/BS-Roformer-Leap/resolve/4e47d6662ae82eaa8b4ac4329fe66099a843b48e/Xe/leap_xe_config_voc.yaml
 
-Environment (tested): Python 3.12, torch 2.15.0, bs-roformer 0.3.10, onnx, onnxruntime 1.32.0, pyyaml, einops.
+Environment (tested; the pinned SHA-256 depends on it): Python 3.12.9, torch 2.15.0, bs-roformer 0.3.10,
+rotary-embedding-torch 0.9.2, onnx 1.23.2, onnxruntime 1.32.0, einops 0.8.2, pyyaml 6.0.4, numpy 2.5.5.
   python scripts/convert-leapxe.py DOWNLOAD_DIR models/leapxe
 
 Why split: one 20-second chunk through the whole network as a single graph peaked at ~17 GB on CPU and
 exhausted memory on Core ML. YAVI instead runs the network piece by piece and feeds each transformer
 a fixed batch of rows, so peak memory follows --time-batch / --freq-batch, not the chunk length.
+YAVI pins the SHA-256 of the default conversion; other batch sizes are rejected unless the pin is changed.
 The rows of a transformer are independent, so batching does not change the result.
 
 Pieces (T = 1722 frames, F = 90 bands, D = 256):
