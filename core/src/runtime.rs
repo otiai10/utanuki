@@ -41,6 +41,62 @@ const PINNED_WHEELS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Whether `file` is the ONNX Runtime library itself (not a provider plugin).
+fn is_library(file: &str) -> bool {
+    file.starts_with("libonnxruntime.so")
+        || file.starts_with("libonnxruntime.") && file.ends_with(".dylib")
+        || file == "onnxruntime.dll"
+}
+
+/// The backend `auto` stands for on this platform. Only macOS has a GPU runtime that is both
+/// downloadable and verified on hardware (Core ML); elsewhere it is the CPU runtime, and a GPU
+/// runtime must be asked for by name.
+pub fn auto_backend() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "coreml"
+    } else {
+        "cpu"
+    }
+}
+
+/// The runtime library installed in `dir` by [`download`], and the backend it was set up for.
+pub fn installed(dir: &Path) -> Option<(PathBuf, String)> {
+    let provenance: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("provenance.json")).ok()?).ok()?;
+    let backend = provenance["backend"].as_str().unwrap_or("").to_string();
+    let library = match provenance["library"].as_str() {
+        Some(name) => dir.join(name),
+        // Runtimes downloaded before the provenance recorded the library's name.
+        None => std::fs::read_dir(dir)
+            .ok()?
+            .filter_map(|e| e.ok())
+            .find(|e| e.file_name().to_str().is_some_and(is_library))?
+            .path(),
+    };
+    library.is_file().then_some((library, backend))
+}
+
+/// Make `dir` hold the runtime for `backend`: keep it when it already does, otherwise download it
+/// and only then replace what was there. Returns the library and whether it was downloaded.
+pub fn ensure(backend: &str, dir: &Path) -> Result<(PathBuf, bool)> {
+    if let Some((library, have)) = installed(dir) {
+        if have == backend {
+            return Ok((library, false));
+        }
+    }
+    let fresh = dir.with_extension("new");
+    if fresh.exists() {
+        std::fs::remove_dir_all(&fresh)?;
+    }
+    download(backend, &fresh)?;
+    if dir.exists() {
+        std::fs::remove_dir_all(dir)?;
+    }
+    std::fs::rename(&fresh, dir)?;
+    let (library, _) = installed(dir).context("Runtime missing after download")?;
+    Ok((library, true))
+}
+
 /// Extract only the vendor's native libraries from a wheel; never install or run Python.
 pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
     ensure!(
@@ -144,10 +200,7 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
         {
             let mut dest = File::create(stage.path().join(file))?;
             std::io::copy(&mut entry, &mut dest)?;
-            if file.starts_with("libonnxruntime.so")
-                || file.starts_with("libonnxruntime.") && file.ends_with(".dylib")
-                || file == "onnxruntime.dll"
-            {
+            if is_library(file) {
                 main = Some(file.to_string());
             }
         }
@@ -161,7 +214,7 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
     std::fs::write(
         stage.path().join("provenance.json"),
         serde_json::to_vec_pretty(
-            &serde_json::json!({"package":package,"version":"1.32.0","wheel":wheel["filename"],"sha256":expected}),
+            &serde_json::json!({"package":package,"backend":backend,"library":main,"version":"1.32.0","wheel":wheel["filename"],"sha256":expected}),
         )?,
     )?;
     std::fs::create_dir(output)?;
@@ -170,4 +223,50 @@ pub fn download(backend: &str, output: &Path) -> Result<PathBuf> {
         std::fs::rename(e.path(), output.join(e.file_name()))?;
     }
     Ok(output.join(main).canonicalize()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_reads_the_library_named_in_the_provenance() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("libonnxruntime.1.32.0.dylib"), b"").unwrap();
+        std::fs::write(
+            dir.path().join("provenance.json"),
+            br#"{"backend":"coreml","library":"libonnxruntime.1.32.0.dylib"}"#,
+        )
+        .unwrap();
+        let (library, backend) = installed(dir.path()).unwrap();
+        assert_eq!(library, dir.path().join("libonnxruntime.1.32.0.dylib"));
+        assert_eq!(backend, "coreml");
+    }
+
+    #[test]
+    fn installed_finds_the_library_in_an_older_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("libonnxruntime_providers_shared.so"), b"").unwrap();
+        std::fs::write(dir.path().join("libonnxruntime.so.1.32.0"), b"").unwrap();
+        std::fs::write(
+            dir.path().join("provenance.json"),
+            br#"{"package":"onnxruntime"}"#,
+        )
+        .unwrap();
+        let (library, backend) = installed(dir.path()).unwrap();
+        assert_eq!(library, dir.path().join("libonnxruntime.so.1.32.0"));
+        assert_eq!(backend, "");
+    }
+
+    #[test]
+    fn installed_is_none_without_a_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(installed(dir.path()).is_none());
+        std::fs::write(
+            dir.path().join("provenance.json"),
+            br#"{"backend":"cpu","library":"missing.so"}"#,
+        )
+        .unwrap();
+        assert!(installed(dir.path()).is_none());
+    }
 }

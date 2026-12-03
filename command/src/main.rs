@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use utanuki_core::{
     Preset,
     model::{self, CoreMlUnits, Device},
-    runtime,
+    paths, runtime,
 };
 
 #[derive(Parser)]
@@ -25,17 +25,19 @@ struct Cli {
     /// Which model(s) separate the vocals. `auto` uses the ensemble when the Leap Xe graph exists, else Kim.
     #[arg(long, value_enum, default_value = "auto")]
     preset: Preset,
-    /// Kim Vocal 2 ONNX graph.
-    #[arg(long, default_value = "models/kim-vocal-2.onnx")]
-    model: PathBuf,
+    /// Kim Vocal 2 ONNX graph. Defaults to models/kim-vocal-2.onnx in the working directory if it
+    /// exists, else in utanuki's data directory (where `utanuki setup` puts it).
+    #[arg(long)]
+    model: Option<PathBuf>,
     /// Directory of locally converted BS-RoFormer Leap Xe graphs (scripts/convert-leapxe.py; not downloadable).
-    #[arg(long, default_value = "models/leapxe")]
-    leapxe_model: PathBuf,
+    /// Defaults to models/leapxe in the working directory if it exists, else in the data directory.
+    #[arg(long)]
+    leapxe_model: Option<PathBuf>,
     /// Ensemble weight of Kim; Leap Xe gets the rest. Vocals = w*Kim + (1-w)*LeapXe.
     /// 0.15 was best for utanuki's graphs at overlap 0.75 on 16 MUSDB clips (0.3 was chosen with PyTorch).
     #[arg(long, default_value_t = 0.15)]
     kim_weight: f32,
-    /// Explicit ONNX Runtime shared library (otherwise ORT_DYLIB_PATH / system library).
+    /// Explicit ONNX Runtime shared library (otherwise ORT_DYLIB_PATH, then the one `utanuki setup` installed).
     #[arg(long)]
     runtime: Option<PathBuf>,
     #[arg(long, value_enum, default_value = "auto")]
@@ -68,6 +70,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Set up this machine once: download the ONNX Runtime and the Kim Vocal 2 model (~464 MB),
+    /// both SHA-256-verified, into utanuki's data directory. Safe to run again.
+    Setup {
+        /// Which runtime to install. `auto` is coreml on macOS and cpu elsewhere.
+        #[arg(long, default_value = "auto", value_parser = ["auto", "cpu", "coreml", "cuda", "directml"])]
+        backend: String,
+    },
     /// Download native ONNX Runtime libraries only; no Python installation.
     DownloadRuntime {
         #[arg(long, default_value="cpu", value_parser=["cpu","coreml","cuda","directml"])]
@@ -90,6 +99,7 @@ enum Command {
 fn run() -> Result<()> {
     let args = Cli::parse();
     match args.command {
+        Some(Command::Setup { backend }) => return setup(&backend),
         Some(Command::DownloadRuntime { backend, output }) => {
             let path = runtime::download(&backend, &output)?;
             println!(
@@ -130,8 +140,10 @@ fn run() -> Result<()> {
         &output,
         &utanuki_core::Options {
             preset: args.preset,
-            kim_model: args.model,
-            leapxe_model: args.leapxe_model,
+            kim_model: args
+                .model
+                .unwrap_or_else(|| paths::model("kim-vocal-2.onnx")),
+            leapxe_model: args.leapxe_model.unwrap_or_else(|| paths::model("leapxe")),
             kim_weight: args.kim_weight,
             runtime: args.runtime,
             device: args.device,
@@ -146,6 +158,50 @@ fn run() -> Result<()> {
         },
         &progress::Terminal::default(),
     )
+}
+
+fn setup(backend: &str) -> Result<()> {
+    let data = paths::data_dir()?;
+    println!("Data directory: {}", data.display());
+    let backend = match backend {
+        "auto" => {
+            let chosen = runtime::auto_backend();
+            println!("Runtime: {chosen} (auto)");
+            if chosen == "cpu" {
+                println!(
+                    "  For an NVIDIA GPU: utanuki setup --backend cuda (needs a compatible driver, CUDA and cuDNN; not yet verified on hardware)"
+                );
+                if cfg!(windows) {
+                    println!(
+                        "  For DirectML: install a DirectML build of ONNX Runtime and pass --runtime (not downloadable)"
+                    );
+                }
+            }
+            chosen
+        }
+        other => {
+            println!("Runtime: {other}");
+            other
+        }
+    };
+    let (library, downloaded) = runtime::ensure(backend, &paths::runtime_dir()?)?;
+    println!(
+        "  {} {}",
+        if downloaded {
+            "Installed"
+        } else {
+            "Already installed:"
+        },
+        library.display()
+    );
+    let kim = paths::models_dir()?.join("kim-vocal-2.onnx");
+    println!("Model: Kim Vocal 2");
+    model::download(&model::KIM, &kim, &progress::Terminal::default())?;
+    println!(
+        "Ready. Try: utanuki song.wav\nFor the more accurate ensemble, convert BS-RoFormer Leap Xe into {} (see the README).",
+        paths::models_dir()?.join("leapxe").display()
+    );
+    Ok(())
 }
 
 fn main() {

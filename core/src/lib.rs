@@ -5,6 +5,7 @@ pub mod audio;
 pub mod dsp;
 pub mod model;
 mod onnx_rewrite;
+pub mod paths;
 mod pipeline;
 mod report;
 pub mod runtime;
