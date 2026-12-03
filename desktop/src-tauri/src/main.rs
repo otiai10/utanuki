@@ -354,32 +354,148 @@ fn gpu_share(metadata: &serde_json::Value) -> Option<f64> {
     (total > 0.0).then(|| off_cpu / total)
 }
 
-/// `<stem>_stems` next to the input, or `<stem>_stems-2`, `-3`, … when that exists.
-fn fresh_output(input: &Path) -> PathBuf {
+/// A folder name from a song's file name: no extension, nothing a file system rejects.
+fn track_name(input: &Path) -> String {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
-    let base = input.with_file_name(format!("{stem}_stems"));
-    if !base.exists() {
-        return base;
+    let safe: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(80)
+        .collect();
+    let safe = safe.trim().trim_matches('.');
+    if safe.is_empty() {
+        "track".into()
+    } else {
+        safe.into()
     }
-    (2..)
-        .map(|n| input.with_file_name(format!("{stem}_stems-{n}")))
+}
+
+/// `{dir}/{stamp}_{track}` for a run, or with `-2`, `-3`, … if that exists.
+fn run_dir(dir: &Path, stamp: &str, input: &Path) -> PathBuf {
+    let base = format!("{stamp}_{}", track_name(input));
+    std::iter::once(dir.join(&base))
+        .chain((2..).map(|n| dir.join(format!("{base}-{n}"))))
         .find(|p| !p.exists())
         .expect("some suffix is free")
+}
+
+fn read_metadata(output: &Path) -> anyhow::Result<serde_json::Value> {
+    Ok(serde_json::from_slice(&std::fs::read(
+        output.join("metadata.json"),
+    )?)?)
+}
+
+/// A finished run, as the done step shows it.
+fn load_run(output: &Path) -> anyhow::Result<Separated> {
+    let metadata = read_metadata(output)?;
+    Ok(Separated {
+        vocals_peaks: peaks(&output.join("vocals.wav"), 480)?,
+        instrumental_peaks: peaks(&output.join("instrumental.wav"), 480)?,
+        vocals: output.join("vocals.wav"),
+        instrumental: output.join("instrumental.wav"),
+        output: output.to_path_buf(),
+        seconds: metadata["separation_seconds"].as_f64().unwrap_or(0.0),
+        preset: metadata["preset"].as_str().unwrap_or("").into(),
+        provider: metadata["provider_selected"].as_str().unwrap_or("").into(),
+        gpu_share: gpu_share(&metadata),
+    })
+}
+
+/// Let the window play the stems under `dir`.
+fn allow_playback(handle: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
+    handle
+        .asset_protocol_scope()
+        .allow_directory(dir, true)
+        .map_err(|e| e.to_string())
+}
+
+/// Where runs go unless the settings say otherwise: `utanuki` in the user's Music folder.
+#[tauri::command]
+fn default_output_dir(handle: tauri::AppHandle) -> Result<PathBuf, String> {
+    handle
+        .path()
+        .audio_dir()
+        .map(|d| d.join("utanuki"))
+        .map_err(|e| e.to_string())
+}
+
+/// A past run in the output folder.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PastRun {
+    output: PathBuf,
+    /// The song's file name, from `metadata.json`.
+    name: String,
+    seconds: f64,
+}
+
+/// The runs in `dir`, newest first: every folder with a readable `metadata.json` and both stems.
+fn past_runs(dir: &Path) -> Vec<PastRun> {
+    let mut runs: Vec<PastRun> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let output = e.path();
+            if !output.join("vocals.wav").is_file() || !output.join("instrumental.wav").is_file() {
+                return None;
+            }
+            let metadata = read_metadata(&output).ok()?;
+            let name = metadata["input"]
+                .as_str()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| e.file_name().to_string_lossy().into_owned());
+            Some(PastRun {
+                seconds: metadata["separation_seconds"].as_f64().unwrap_or(0.0),
+                output,
+                name,
+            })
+        })
+        .collect();
+    // Folder names start with the date and time, so the newest sort last.
+    runs.sort_by(|a, b| b.output.cmp(&a.output));
+    runs.truncate(200);
+    runs
+}
+
+#[tauri::command]
+fn history(dir: PathBuf, handle: tauri::AppHandle) -> Result<Vec<PastRun>, String> {
+    if dir.is_dir() {
+        allow_playback(&handle, &dir)?;
+    }
+    Ok(past_runs(&dir))
+}
+
+#[tauri::command]
+async fn open_run(output: PathBuf, handle: tauri::AppHandle) -> Result<Separated, String> {
+    allow_playback(&handle, &output)?;
+    on_thread(move || load_run(&output)).await
 }
 
 #[tauri::command]
 async fn separate(
     input: PathBuf,
     settings: Settings,
+    output_dir: PathBuf,
     handle: tauri::AppHandle,
     app: State<'_, App>,
     on_event: Channel<Event>,
 ) -> Result<Separated, String> {
     let _job = Job::claim(&app.busy)?;
-    let output = fresh_output(&input);
-    let target = output.clone();
+    std::fs::create_dir_all(&output_dir).map_err(|e| format!("{}: {e}", output_dir.display()))?;
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let output = run_dir(&output_dir, &stamp, &input);
     app.runtime_loaded.store(true, Ordering::Release);
-    let done = on_thread(move || {
+    let target = output.clone();
+    let result = on_thread(move || {
         let opts = utanuki_core::Options {
             preset: settings.preset,
             kim_model: kim_model()?,
@@ -397,32 +513,18 @@ async fn separate(
             coreml_cache: true,
         };
         utanuki_core::separate(&input, &target, &opts, &Window::new(on_event))?;
-        let metadata: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(target.join("metadata.json"))?)?;
-        Ok((
-            metadata,
-            peaks(&target.join("vocals.wav"), 480)?,
-            peaks(&target.join("instrumental.wav"), 480)?,
-        ))
+        // Remember which song this was, for the history.
+        let mut metadata = read_metadata(&target)?;
+        metadata["input"] = input.to_string_lossy().into_owned().into();
+        std::fs::write(
+            target.join("metadata.json"),
+            serde_json::to_vec_pretty(&metadata)?,
+        )?;
+        load_run(&target)
     })
     .await?;
-    let (metadata, vocals_peaks, instrumental_peaks) = done;
-    // Let the window play the stems.
-    handle
-        .asset_protocol_scope()
-        .allow_directory(&output, false)
-        .map_err(|e| e.to_string())?;
-    Ok(Separated {
-        vocals: output.join("vocals.wav"),
-        instrumental: output.join("instrumental.wav"),
-        output,
-        seconds: metadata["separation_seconds"].as_f64().unwrap_or(0.0),
-        preset: metadata["preset"].as_str().unwrap_or("").into(),
-        provider: metadata["provider_selected"].as_str().unwrap_or("").into(),
-        gpu_share: gpu_share(&metadata),
-        vocals_peaks,
-        instrumental_peaks,
-    })
+    allow_playback(&handle, &output)?;
+    Ok(result)
 }
 
 #[tauri::command]
@@ -436,7 +538,14 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            status, setup, probe, separate, restart
+            status,
+            setup,
+            probe,
+            default_output_dir,
+            history,
+            open_run,
+            separate,
+            restart
         ])
         .run(tauri::generate_context!())
         .expect("error while running the utanuki app");
@@ -447,14 +556,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fresh_output_numbers_the_stems_directory_when_it_exists() {
+    fn run_dir_is_stamped_named_after_the_song_and_numbered_on_collision() {
         let dir = tempfile::tempdir().unwrap();
-        let input = dir.path().join("song.wav");
-        assert_eq!(fresh_output(&input), dir.path().join("song_stems"));
-        std::fs::create_dir(dir.path().join("song_stems")).unwrap();
-        assert_eq!(fresh_output(&input), dir.path().join("song_stems-2"));
-        std::fs::create_dir(dir.path().join("song_stems-2")).unwrap();
-        assert_eq!(fresh_output(&input), dir.path().join("song_stems-3"));
+        let input = Path::new("/music/My: Song?.flac");
+        let first = run_dir(dir.path(), "20261204_153012", input);
+        assert_eq!(first, dir.path().join("20261204_153012_My_ Song_"));
+        std::fs::create_dir(&first).unwrap();
+        assert_eq!(
+            run_dir(dir.path(), "20261204_153012", input),
+            dir.path().join("20261204_153012_My_ Song_-2")
+        );
+    }
+
+    #[test]
+    fn past_runs_lists_complete_runs_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, complete) in [
+            ("20261204_100000_a", true),
+            ("20261205_100000_b", true),
+            ("20261206_100000_c", false),
+        ] {
+            let run = dir.path().join(name);
+            std::fs::create_dir(&run).unwrap();
+            std::fs::write(run.join("vocals.wav"), b"").unwrap();
+            if complete {
+                std::fs::write(run.join("instrumental.wav"), b"").unwrap();
+                std::fs::write(
+                    run.join("metadata.json"),
+                    br#"{"input":"/music/b.wav","separation_seconds":12.5}"#,
+                )
+                .unwrap();
+            }
+        }
+        let runs = past_runs(dir.path());
+        assert_eq!(runs.len(), 2, "the incomplete run is left out");
+        assert_eq!(runs[0].output, dir.path().join("20261205_100000_b"));
+        assert_eq!(runs[0].name, "b.wav");
+        assert_eq!(runs[0].seconds, 12.5);
+        assert!(past_runs(&dir.path().join("missing")).is_empty());
     }
 
     #[test]

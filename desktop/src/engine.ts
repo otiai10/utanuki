@@ -49,8 +49,15 @@ export const status = () => invoke<Status>("status");
 export const setup = (backend: string, onEvent: (e: EngineEvent) => void) =>
   invoke<{ needsRestart: boolean }>("setup", { backend, onEvent: channel(onEvent) });
 
-export const separate = (input: string, settings: Settings, onEvent: (e: EngineEvent) => void) =>
-  invoke<Separated>("separate", { input, settings, onEvent: channel(onEvent) });
+export const separate = (input: string, settings: Settings, outputDir: string, onEvent: (e: EngineEvent) => void) =>
+  invoke<Separated>("separate", { input, settings, outputDir, onEvent: channel(onEvent) });
+
+/** A finished run in the output folder. */
+export type PastRun = { output: string; name: string; seconds: number };
+
+export const defaultOutputDir = () => invoke<string>("default_output_dir");
+export const history = (dir: string) => invoke<PastRun[]>("history", { dir });
+export const openRun = (output: string) => invoke<Separated>("open_run", { output });
 
 export const probe = (input: string) => invoke<Track>("probe", { input });
 

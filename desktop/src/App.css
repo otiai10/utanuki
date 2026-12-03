@@ -45,6 +45,8 @@ p { margin: 0; }
 aside { background: var(--side); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; }
 aside h3 { font-size: 11px; letter-spacing: .08em; color: var(--muted); margin: 4px 8px 6px; font-weight: 500; }
 .run { padding: 8px 10px; border-radius: 8px; font-size: 13px; min-width: 0; }
+button.run { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--fg); font-weight: 400; }
+button.run:hover { background: var(--accent-soft); }
 .run.current { background: var(--accent-soft); }
 .run .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .run .s, .run.s { color: var(--muted); font-size: 11.5px; font-family: var(--font-num); }

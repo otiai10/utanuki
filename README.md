@@ -197,6 +197,8 @@ Model: [BS-RoFormer Leap Xe / unwa](https://huggingface.co/pcunwa/BS-Roformer-Le
 `desktop/` は同じエンジンを使うデスクトップアプリ（Tauri v2 + React、macOS / Windows）です。
 初回セットアップ（ランタイムの種類を選べます）、曲のドラッグ＆ドロップ、分離のしかたの選択、モデルごとの進捗と残り時間、波形つきの試聴、Finder / エクスプローラーでの表示、設定（ライセンスと引用を含む）を画面から行えます。
 画面は合意済みのモック `desktop/design/mock.html` に沿っています。
+アプリの出力先は `~/Music/utanuki/`（Windowsは「ミュージック\utanuki」、設定で変更可）で、1回ごとに `{YYYYMMDD}_{HHmmss}_{曲名}/` を作ります。
+左の「履歴」はこのフォルダの中身で、クリックすると結果を開き直せます（CLIは今まで通り曲の隣に `_stems` を作ります）。
 画面は日本語と英語に対応し、OSの言語で初期表示を選びます。モデルはデータディレクトリだけから読み、作業ディレクトリの `models/` は見ません。
 実行中の分離は止められません。Linux版のアプリはありません。
 

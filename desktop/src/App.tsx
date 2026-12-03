@@ -6,8 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as engine from "./engine";
-import type { EngineEvent, Separated, Status, Track } from "./engine";
-import { addRun, loadHistory, type Run } from "./history";
+import type { EngineEvent, PastRun, Separated, Status, Track } from "./engine";
 import { useI18n, type Lang } from "./i18n";
 import { Mascot, type Mood } from "./Mascot";
 import { DEFAULTS, invalid, load, save, type Settings } from "./settings";
@@ -37,6 +36,30 @@ function size(bytes: number) {
 }
 
 const basename = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** `12/04 15:30` from a run folder named `20261204_153012_…`. */
+function stampOf(output: string) {
+  const m = basename(output).match(/^\d{4}(\d{2})(\d{2})_(\d{2})(\d{2})/);
+  return m ? `${m[1]}/${m[2]} ${m[3]}:${m[4]}` : "";
+}
+
+const OUTPUT_KEY = "utanuki.outputDir";
+function loadOutputDir(): string | null {
+  try {
+    return localStorage.getItem(OUTPUT_KEY);
+  } catch {
+    return null;
+  }
+}
+const localOutputDirSet = () => loadOutputDir() !== null;
+function saveOutputDir(dir: string | null) {
+  try {
+    if (dir === null) localStorage.removeItem(OUTPUT_KEY);
+    else localStorage.setItem(OUTPUT_KEY, dir);
+  } catch {
+    // Not remembered across restarts.
+  }
+}
 
 /** One model's progress in a run. */
 type ModelProgress = { label: string; chunks: number; steps: number; done: number; chunksDone: number; startedAt: number; finished: boolean };
@@ -103,7 +126,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(load);
   const [song, setSong] = useState<Song | null>(null);
   const [job, setJob] = useState<Job>({ kind: "idle" });
-  const [history, setHistory] = useState<Run[]>(loadHistory);
+  const [outputDir, setOutputDir] = useState<string | null>(loadOutputDir);
+  const [runs, setRuns] = useState<PastRun[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [needsRestart, setNeedsRestart] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -118,6 +142,18 @@ export default function App() {
     refresh();
   }, []);
   useEffect(() => save(settings), [settings]);
+  // Without a saved choice, runs go to the default folder (utanuki in the Music folder).
+  useEffect(() => {
+    if (outputDir === null) engine.defaultOutputDir().then(setOutputDir).catch((e) => setFatal(String(e)));
+  }, [outputDir]);
+  const refreshRuns = () => {
+    if (outputDir) engine.history(outputDir).then(setRuns).catch(() => setRuns([]));
+  };
+  useEffect(refreshRuns, [outputDir]);
+  const changeOutputDir = (dir: string | null) => {
+    saveOutputDir(dir);
+    setOutputDir(dir);
+  };
 
   const running = job.kind === "running" || job.kind === "setup";
   useEffect(() => {
@@ -146,7 +182,7 @@ export default function App() {
   };
 
   const start = async () => {
-    if (!song) return;
+    if (!song || !outputDir) return;
     if (running) {
       setNotice(t.busy);
       return;
@@ -158,14 +194,13 @@ export default function App() {
     setNotice(null);
     let progress: Progress = { startedAt: Date.now(), busy: null, models: [], log: [] };
     setJob({ kind: "running", progress });
-    const name = basename(song.path);
     try {
-      const result = await engine.separate(song.path, { ...settings, preset: ensemble ? "ensemble" : "kim" }, (e) => {
+      const result = await engine.separate(song.path, { ...settings, preset: ensemble ? "ensemble" : "kim" }, outputDir, (e) => {
         progress = reduceProgress(progress, e);
         setJob({ kind: "running", progress });
       });
       setJob({ kind: "done", result });
-      setHistory((h) => addRun(h, { name, state: "done", seconds: result.seconds, output: result.output }));
+      refreshRuns();
     } catch (e) {
       if (String(e) === "busy") {
         setJob({ kind: "idle" });
@@ -173,7 +208,6 @@ export default function App() {
         return;
       }
       setJob({ kind: "error", message: errorText(e), log: progress.log });
-      setHistory((h) => addRun(h, { name, state: "failed" }));
     }
   };
 
@@ -196,6 +230,22 @@ export default function App() {
       unlisten.then((f) => f());
     };
   }, []);
+
+  const openRun = async (run: PastRun) => {
+    if (running) {
+      setNotice(t.busy);
+      return;
+    }
+    try {
+      const result = await engine.openRun(run.output);
+      setNotice(null);
+      setView("steps");
+      setJob({ kind: "done", result });
+    } catch {
+      setNotice(t.runMissing(basename(run.output)));
+      refreshRuns();
+    }
+  };
 
   const pick = async () => {
     const path = await open({ multiple: false, directory: false, filters: [{ name: t.audioFiles, extensions: AUDIO }] });
@@ -256,6 +306,8 @@ export default function App() {
         status={status}
         settings={settings}
         onChange={setSettings}
+        outputDir={outputDir}
+        onOutputDir={changeOutputDir}
         busy={running}
         onSetup={() => setView("setup")}
         onClose={() => setView("steps")}
@@ -302,13 +354,19 @@ export default function App() {
             <div className="s">{currentState}</div>
           </div>
         )}
-        {history.map((run, i) => (
-          <div className="run" key={i} title={run.output}>
+        {runs.map((run) => (
+          <button
+            type="button"
+            key={run.output}
+            className={`run ${job.kind === "done" && job.result.output === run.output && view === "steps" ? "current" : ""}`}
+            title={run.output}
+            onClick={() => openRun(run)}
+          >
             <div className="t">{run.name}</div>
-            <div className="s">{run.state === "done" ? t.doneShort(duration((run.seconds ?? 0) * 1000)) : t.failedShort}</div>
-          </div>
+            <div className="s">{stampOf(run.output)} · {duration(run.seconds * 1000)}</div>
+          </button>
         ))}
-        {!song && history.length === 0 && <div className="run s">{t.noHistory}</div>}
+        {!song && runs.length === 0 && <div className="run s">{t.noHistory}</div>}
         <div className="spacer" />
         {ready && (
           <button
@@ -593,7 +651,7 @@ function DoneView({ result, onAgain }: { result: Separated; onAgain: () => void 
         <button type="button" onClick={onAgain}>
           {t.again}
         </button>
-        <span className="hint mono">{t.savedTo(basename(result.output) + "/")}</span>
+        <span className="hint mono" title={result.output}>{t.savedTo(basename(result.output) + "/")}</span>
       </div>
     </section>
   );
@@ -691,11 +749,17 @@ function SettingsView(props: {
   status: Status;
   settings: Settings;
   onChange: (s: Settings) => void;
+  outputDir: string | null;
+  onOutputDir: (dir: string | null) => void;
   busy: boolean;
   onSetup: () => void;
   onClose: () => void;
 }) {
   const { t, lang, setLang } = useI18n();
+  const chooseDir = async () => {
+    const dir = await open({ directory: true, multiple: false, defaultPath: props.outputDir ?? undefined });
+    if (typeof dir === "string") props.onOutputDir(dir);
+  };
   const { status, settings: s } = props;
   const [copy, setCopy] = useState("");
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => props.onChange({ ...s, [key]: value });
@@ -755,7 +819,22 @@ function SettingsView(props: {
             </select>
           }
         />
-        <Row k={t.saveLocation} v={t.saveLocationValue} />
+        <Row
+          k={t.saveLocation}
+          v={<span className="mono">{props.outputDir ?? "…"}</span>}
+          action={
+            <span className="actions">
+              <button type="button" onClick={chooseDir} disabled={props.busy}>
+                {t.change}
+              </button>
+              {localOutputDirSet() && (
+                <button type="button" onClick={() => props.onOutputDir(null)} disabled={props.busy}>
+                  {t.useDefault}
+                </button>
+              )}
+            </span>
+          }
+        />
         <Row
           k={t.language}
           v={

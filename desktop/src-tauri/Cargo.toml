@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 utanuki-core = { path = "../../core" }
 anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
