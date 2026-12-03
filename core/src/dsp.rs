@@ -17,7 +17,7 @@ impl Geometry {
     pub const fn frames(self) -> usize {
         self.chunk / self.hop + 1
     }
-    /// Values per spectrum in YAVI's interleaved layout.
+    /// Values per spectrum in utanuki's interleaved layout.
     pub const fn spec_len(self) -> usize {
         BINS * 2 * self.frames() * 2
     }

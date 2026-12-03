@@ -1,0 +1,18 @@
+[package]
+name = "utanuki"
+description = "utanuki: local vocal/instrumental separation from the command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../README.md"
+
+[dependencies]
+utanuki-core = { path = "../core", features = ["clap"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+indicatif = "0.18.6"
+
+[dev-dependencies]
+tempfile = "3"

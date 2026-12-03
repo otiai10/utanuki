@@ -29,7 +29,7 @@ def msst_istft(length, zero_dc):
 
 
 def separate(audio, model, chunk, overlap, device, msst):
-    """audio [2, T] float32 -> vocals [2, T]. Hann-weighted overlap-add, half-chunk zero padding (as YAVI)."""
+    """audio [2, T] float32 -> vocals [2, T]. Hann-weighted overlap-add, half-chunk zero padding (as utanuki)."""
     hop = max(1, round(chunk * (1 - overlap)))
     pad = chunk // 2
     x = np.pad(audio, ((0, 0), (pad, pad)))

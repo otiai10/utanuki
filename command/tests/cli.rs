@@ -1,6 +1,6 @@
 use std::process::Command;
 fn binary() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_yavi"))
+    Command::new(env!("CARGO_BIN_EXE_utanuki"))
 }
 #[test]
 fn help_and_version_without_runtime() {

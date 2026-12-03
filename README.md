@@ -1,9 +1,15 @@
-# YAVI — Yet Another Vocal Isolator
+# utanuki
 
 **Rust製のローカル音源分離CLI。歌入りの音源からボーカルと伴奏を出力します。**
 Kim Vocal 2 (Mel-Band RoFormer)、または Kim 0.15 + BS-RoFormer Leap Xe 0.85 のアンサンブル + ONNX Runtime。
 利用時にPython/PyTorchは不要です。
 音源はアップロードしません。モデル取得後はオフラインで使えます。
+旧名は YAVI（コマンド `yavi`）です。
+
+Cargo workspace で、分離エンジンと画面側を分けています。
+
+- `core/` — 分離エンジン（crate `utanuki-core`）。音声の読み書き、STFT、モデル実行、アンサンブル。
+- `command/` — コマンドライン版（crate・コマンド `utanuki`）。
 
 ## Build and run
 
@@ -14,13 +20,13 @@ ONNX RuntimeはC/C++製です。アプリと音声処理はRustですが、完�
 git clone https://github.com/otiai10/utanuki.git
 cd utanuki
 cargo build --release --locked
-./target/release/yavi download-runtime --backend cpu
+./target/release/utanuki download-runtime --backend cpu
 # 表示されたパスを ORT_DYLIB_PATH に設定（または各コマンドに --runtime を指定）
-./target/release/yavi download-model
-./target/release/yavi song.wav -o result
+./target/release/utanuki download-model
+./target/release/utanuki song.wav -o result
 ```
 
-`cargo install --path . --locked` で `yavi` をPATHに配置できます。
+`cargo install --path command --locked` で `utanuki` をPATHに配置できます。
 モデルの既定パスは作業ディレクトリの `models/kim-vocal-2.onnx`。
 別の場所なら `--model /absolute/path/kim-vocal-2.onnx` を指定します。
 `--runtime /absolute/path/libonnxruntime.so`（Macは `.dylib`、Windowsは `.dll`）でも
@@ -33,17 +39,17 @@ ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--vers
 ### 高精度アンサンブル（Leap Xe、ローカル変換）
 
 `models/leapxe/` があると既定（`--preset auto`）で Kim 0.15 + Leap Xe 0.85 の重み付き平均になります。
-YAVI本体（重なり0.75）でMUSDB18-HQの45秒区間16曲を測ると、ボーカルSDRは Kim単体 12.09 dB、
+utanuki本体（重なり0.75）でMUSDB18-HQの45秒区間16曲を測ると、ボーカルSDRは Kim単体 12.09 dB、
 Leap Xe単体 13.30 dB、この組み合わせで 13.32 dB。重み0.15は同じ16曲で選んだため楽観的な値です
 （PyTorchで選んだ0.3は13.26 dB。[VALIDATION.md](VALIDATION.md)）。`--kim-weight 0.3` で以前の配合に戻せます。
-Leap Xe の重みには利用条件の記載がないため、YAVIはダウンロード・同梱・再配布をしません。
+Leap Xe の重みには利用条件の記載がないため、utanukiはダウンロード・同梱・再配布をしません。
 自分の環境で一度だけ変換します（開発時のみPythonを使用。変換物は公開しないでください）。
 
 ```sh
 # scripts/convert-leapxe.py 冒頭のURLから ckpt と yaml を DIR に取得してから
 pip install torch==2.15.0 bs-roformer==0.3.10 rotary-embedding-torch==0.9.2 onnx==1.23.2 onnxruntime==1.32.0 einops==0.8.2 pyyaml numpy
 python scripts/convert-leapxe.py DIR models/leapxe   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
-./target/release/yavi song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.15
+./target/release/utanuki song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.15
 ```
 
 Leap Xe は約20秒区切り（短くすると精度が落ちるため）で、グラフを34個（前処理、16層×時間/帯域、後処理）に
@@ -80,17 +86,17 @@ DirectML（Windows）の順で選び、なければCPUを明示表示して使�
 
 ```sh
 # NVIDIA/Linux: compatible CUDA/cuDNN/driver installation required
-yavi download-runtime --backend cuda --output runtime-cuda
+utanuki download-runtime --backend cuda --output runtime-cuda
 # 表示された共有ライブラリを ORT_DYLIB_PATH に設定してから:
-yavi song.flac --device cuda --profile -o stems
+utanuki song.flac --device cuda --profile -o stems
 
 # Mac: download the official macOS runtime, then inspect EP availability
-yavi download-runtime --backend coreml --output runtime-coreml
-yavi devices
-yavi song.wav --device coreml --profile -o stems   # 初回は約1.5分のコンパイル、以降はキャッシュ
+utanuki download-runtime --backend coreml --output runtime-coreml
+utanuki devices
+utanuki song.wav --device coreml --profile -o stems   # 初回は約1.5分のコンパイル、以降はキャッシュ
 
 # CPU fallbackを必要とするONNXノードがあれば停止
-yavi song.wav --device cuda --strict-gpu -o strict-stems
+utanuki song.wav --device cuda --strict-gpu -o strict-stems
 ```
 
 Windows/DirectMLは、1.32.0のDirectML版wheelがPyPIにないため `download-runtime` では取得できません。
@@ -181,7 +187,7 @@ cargo clippy --locked --all-targets -- -D warnings
 ```
 
 通常テストはモデルもランタイムもダウンロードしません。
-`tests/cli.rs` と各モジュールでFFTの往復、区間境界、リサンプルの通過域/折返し抑制、
+`command/tests/cli.rs` と各モジュールでFFTの往復、区間境界、リサンプルの通過域/折返し抑制、
 float WAV、異常値、ハッシュ不一致、上書き防止を検証します。
 
 `scripts/reference_engine.py` と `scripts/compare-reference.py` は**開発時だけのPython比較用**です。
@@ -190,7 +196,7 @@ float WAV、異常値、ハッシュ不一致、上書き防止を検証しま�
 
 ```sh
 pip install torch bs-roformer==0.3.10 huggingface-hub numpy scipy soundfile
-yavi sample.wav --device cpu -o sample_stems
+utanuki sample.wav --device cpu -o sample_stems
 python scripts/compare-reference.py sample.wav sample_stems/vocals.wav
 ```
 

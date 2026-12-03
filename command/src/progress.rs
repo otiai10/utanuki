@@ -2,10 +2,12 @@
 
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use std::{
+    cell::RefCell,
     io::IsTerminal,
     sync::OnceLock,
     time::{Duration, Instant},
 };
+use utanuki_core::{Reporter, duration};
 
 fn multi() -> &'static MultiProgress {
     static M: OnceLock<MultiProgress> = OnceLock::new();
@@ -25,19 +27,8 @@ pub fn log(msg: impl AsRef<str>) {
     }
 }
 
-pub fn duration(d: Duration) -> String {
-    let s = d.as_secs();
-    if s >= 3600 {
-        format!("{}h{:02}m{:02}s", s / 3600, s / 60 % 60, s % 60)
-    } else if s >= 60 {
-        format!("{}m{:02}s", s / 60, s % 60)
-    } else {
-        format!("{s}s")
-    }
-}
-
 /// A spinner with elapsed time for steps that report no progress (model loading, Core ML compilation).
-pub fn spinner(msg: String) -> ProgressBar {
+fn spinner(msg: String) -> ProgressBar {
     let pb = multi().add(ProgressBar::new_spinner());
     pb.set_style(ProgressStyle::with_template("{spinner} {msg} ({elapsed})").expect("template"));
     pb.enable_steady_tick(Duration::from_millis(200));
@@ -49,8 +40,8 @@ pub fn spinner(msg: String) -> ProgressBar {
 }
 
 /// Separation progress for one model, counted in graph runs (`steps` per chunk).
-pub struct Task {
-    pub bar: ProgressBar,
+struct Task {
+    bar: ProgressBar,
     label: String,
     chunks: usize,
     steps: usize,
@@ -59,7 +50,7 @@ pub struct Task {
 }
 
 impl Task {
-    pub fn new(label: String, chunks: usize, steps: usize) -> Self {
+    fn new(label: String, chunks: usize, steps: usize) -> Self {
         let bar = multi().add(ProgressBar::new((chunks * steps) as u64));
         bar.set_style(
             ProgressStyle::with_template(
@@ -80,7 +71,7 @@ impl Task {
         }
     }
 
-    pub fn chunk_done(&mut self) {
+    fn chunk_done(&mut self) {
         self.done += 1;
         self.bar.set_position((self.done * self.steps) as u64);
         self.bar
@@ -100,7 +91,7 @@ impl Task {
         }
     }
 
-    pub fn finish(self) {
+    fn finish(self) {
         self.bar.finish_and_clear();
         log(format!(
             "{}: separated {} chunks in {}",
@@ -108,5 +99,44 @@ impl Task {
             self.chunks,
             duration(self.started.elapsed())
         ));
+    }
+}
+
+/// Renders engine events on stderr: a spinner while loading, a bar with ETA while separating.
+#[derive(Default)]
+pub struct Terminal {
+    spinner: RefCell<Option<ProgressBar>>,
+    task: RefCell<Option<Task>>,
+}
+
+impl Reporter for Terminal {
+    fn log(&self, msg: &str) {
+        log(msg);
+    }
+    fn busy(&self, msg: &str) {
+        *self.spinner.borrow_mut() = Some(spinner(msg.to_string()));
+    }
+    fn idle(&self) {
+        if let Some(s) = self.spinner.borrow_mut().take() {
+            s.finish_and_clear();
+        }
+    }
+    fn start(&self, label: &str, chunks: usize, steps_per_chunk: usize) {
+        *self.task.borrow_mut() = Some(Task::new(label.to_string(), chunks, steps_per_chunk));
+    }
+    fn step(&self) {
+        if let Some(t) = self.task.borrow().as_ref() {
+            t.bar.inc(1);
+        }
+    }
+    fn chunk_done(&self) {
+        if let Some(t) = self.task.borrow_mut().as_mut() {
+            t.chunk_done();
+        }
+    }
+    fn finish(&self) {
+        if let Some(t) = self.task.borrow_mut().take() {
+            t.finish();
+        }
     }
 }

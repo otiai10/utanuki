@@ -1,6 +1,6 @@
-"""Convert unwa's BS-RoFormer Leap Xe (vocals) checkpoint into YAVI's split ONNX graphs.
+"""Convert unwa's BS-RoFormer Leap Xe (vocals) checkpoint into utanuki's split ONNX graphs.
 
-Development-time only: YAVI itself runs no Python. The Leap Xe weights state no license, so YAVI does
+Development-time only: utanuki itself runs no Python. The Leap Xe weights state no license, so utanuki does
 not download or redistribute them, and the converted graphs must stay on your machine.
 
 Download (pinned revision) into one directory:
@@ -12,9 +12,9 @@ rotary-embedding-torch 0.9.2, onnx 1.23.2, onnxruntime 1.32.0, einops 0.8.2, pyy
   python scripts/convert-leapxe.py DOWNLOAD_DIR models/leapxe
 
 Why split: one 20-second chunk through the whole network as a single graph peaked at ~17 GB on CPU and
-exhausted memory on Core ML. YAVI instead runs the network piece by piece and feeds each transformer
+exhausted memory on Core ML. utanuki instead runs the network piece by piece and feeds each transformer
 a fixed batch of rows, so peak memory follows --time-batch / --freq-batch, not the chunk length.
-YAVI pins the SHA-256 of the default conversion; other batch sizes are rejected unless the pin is changed.
+utanuki pins the SHA-256 of the default conversion; other batch sizes are rejected unless the pin is changed.
 The rows of a transformer are independent, so batching does not change the result.
 
 Pieces (T = 1722 frames, F = 90 bands, D = 256):
@@ -22,13 +22,13 @@ Pieces (T = 1722 frames, F = 90 bands, D = 256):
   time_NN.onnx   x [time_batch, T, D] -> y                        (layer NN attention over time, per band)
   freq_NN.onnx   x [freq_batch, F, D] -> y                        (layer NN attention over bands, per frame)
   post.onnx      x [T, F, D], mix_spec -> stems_spec [1, 4, 1025, T]
-mix_spec / stems_spec use YAVI's layout (L re, L im, R re, R im) of a centered STFT (n_fft 2048, hop 512,
-periodic Hann) over an 881559-sample chunk. YAVI does STFT/iSTFT in Rust.
+mix_spec / stems_spec use utanuki's layout (L re, L im, R re, R im) of a centered STFT (n_fft 2048, hop 512,
+periodic Hann) over an 881559-sample chunk. utanuki does STFT/iSTFT in Rust.
 Rewrites, all numerically equivalent to MSST inference:
 - the DC bin of the output is zeroed (MSST zero_dc);
 - RMSNorm uses x / sqrt(sum(x^2)) instead of F.normalize, so no graph has ReduceL2 (Core ML);
 - full-width rotary embedding skips the empty pass-through slices (Core ML rejects zero-size tensors).
-manifest.txt lists each file's SHA-256; its own SHA-256 must match `LEAPXE_SHA` in src/model.rs.
+manifest.txt lists each file's SHA-256; its own SHA-256 must match `LEAPXE_SHA` in core/src/model.rs.
 """
 import argparse, hashlib, math, sys
 from pathlib import Path
@@ -174,7 +174,7 @@ def export(module, args, names, outputs, path, key):
 
 
 def batched(session, x, batch):
-    """Run rows of x through a fixed-batch graph, zero-padding the last batch (what YAVI does)."""
+    """Run rows of x through a fixed-batch graph, zero-padding the last batch (what utanuki does)."""
     out = np.empty_like(x)
     for i in range(0, len(x), batch):
         part = x[i:i + batch]
@@ -213,7 +213,7 @@ def main():
     export(Post(m), (x, spec), ['x', 'mix_spec'], ['stems_spec'], tmp / 'post.onnx', f'{VERSION}post')
     names.append('post.onnx')
 
-    # Check: the pieces in ONNX Runtime, batched as YAVI runs them, against the unsplit network in PyTorch.
+    # Check: the pieces in ONNX Runtime, batched as utanuki runs them, against the unsplit network in PyTorch.
     import onnxruntime as ort
     run = lambda name: ort.InferenceSession(str(tmp / name), providers=['CPUExecutionProvider'])
     s = spec.numpy()

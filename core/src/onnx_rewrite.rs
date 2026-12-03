@@ -179,6 +179,8 @@ fn rewrite_node(raw: &[u8]) -> Result<Option<Vec<Vec<u8>>>> {
         "ReduceL2 with axes input is not supported"
     );
     let axes = axes.context("ReduceL2 without axes is not supported")?;
+    // "yavi" is the tool's former name. The suffix is part of the derived graph, whose SHA-256 is
+    // pinned (`coreml_sha`) and keys the Core ML compile cache, so it stays.
     let p = format!(
         "{}__yavi_l2",
         if name.is_empty() { outputs[0] } else { name }

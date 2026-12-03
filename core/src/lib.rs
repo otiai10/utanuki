@@ -1,0 +1,13 @@
+//! utanuki's separation engine. Front ends (the `utanuki` command, a desktop app) parse their own
+//! options, call [`separate`], and render [`Reporter`] events however suits them.
+
+pub mod audio;
+pub mod dsp;
+pub mod model;
+mod onnx_rewrite;
+mod pipeline;
+mod report;
+pub mod runtime;
+
+pub use pipeline::{Options, Preset, separate};
+pub use report::{Reporter, duration};
