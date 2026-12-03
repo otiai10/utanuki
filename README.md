@@ -5,7 +5,7 @@ Kim Vocal 2 (Mel-Band RoFormer)、または Kim 0.15 + BS-RoFormer Leap Xe 0.85 
 利用時にPython/PyTorchは不要です。
 音源はアップロードしません。モデル取得後はオフラインで使えます。
 旧名は YAVI（コマンド `yavi`）です。
-紹介ページ: https://otiai10.github.io/utanuki/ ・ ビルド済みバイナリ: [Releases](https://github.com/otiai10/utanuki/releases)
+紹介ページ: https://otiai10.com/utanuki/ ・ ビルド済みバイナリ: [Releases](https://github.com/otiai10/utanuki/releases)
 
 Cargo workspace で、分離エンジンと画面側を分けています。
 
