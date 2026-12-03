@@ -43,6 +43,8 @@ p { margin: 0; }
 .app { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; }
 
 aside { background: var(--side); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; }
+.new-run { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin-bottom: 10px; font-weight: 700; border-color: var(--line); background: var(--win); }
+.new-run:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 aside h3 { font-size: 11px; letter-spacing: .08em; color: var(--muted); margin: 4px 8px 6px; font-weight: 500; }
 .run { padding: 8px 10px; border-radius: 8px; font-size: 13px; min-width: 0; }
 button.run { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--fg); font-weight: 400; }
@@ -144,6 +146,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   aside { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; overflow-x: auto; }
   aside h3, aside .spacer { display: none; }
+  .new-run { width: auto; flex: none; margin: 0; }
   .run { flex: none; max-width: 180px; }
   .settings-link { width: auto; flex: none; }
   .set-row { grid-template-columns: 1fr; gap: 2px; }

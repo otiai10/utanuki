@@ -2,6 +2,7 @@ import type { Dictionary } from ".";
 
 export const en: Dictionary = {
   loading: "Loading…",
+  newRun: "New separation",
   history: "History",
   noHistory: "Nothing yet",
   settings: "Settings",
@@ -31,7 +32,7 @@ export const en: Dictionary = {
   restart: "Restart",
 
   dropTitle: "Drop a song here",
-  dropLead: "utanuki splits it into vocals and instrumental, saved next to the song.",
+  dropLead: "utanuki splits it into vocals and instrumental, saved in the output folder (change it in Settings).",
   chooseFile: "Choose a file…",
   otherSong: "Another song…",
   audioFiles: "Audio files",

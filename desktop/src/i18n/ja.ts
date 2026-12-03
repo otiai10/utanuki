@@ -1,6 +1,7 @@
 // The Japanese dictionary is the reference: every key here must exist in en.ts (checked by tsc).
 export const ja = {
   loading: "読み込み中…",
+  newRun: "新しく分離",
   history: "履歴",
   noHistory: "まだありません",
   settings: "設定",
@@ -33,7 +34,7 @@ export const ja = {
 
   // Choose
   dropTitle: "曲をここにドロップ",
-  dropLead: "ボーカルと伴奏に分けて、曲と同じフォルダに保存します。",
+  dropLead: "ボーカルと伴奏に分けて、保存先のフォルダ（設定で変えられます）に保存します。",
   chooseFile: "ファイルを選ぶ…",
   otherSong: "別の曲…",
   audioFiles: "音声ファイル",

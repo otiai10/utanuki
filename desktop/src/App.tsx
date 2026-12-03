@@ -347,6 +347,21 @@ export default function App() {
   return (
     <div className="app">
       <aside>
+        {ready && (
+          <button
+            type="button"
+            className="new-run"
+            disabled={running}
+            onClick={() => {
+              setNotice(null);
+              setJob({ kind: "idle" });
+              setSong(null);
+              setView("steps");
+            }}
+          >
+            <span aria-hidden="true">＋</span> {t.newRun}
+          </button>
+        )}
         <h3>{t.history}</h3>
         {song && (job.kind === "idle" || job.kind === "running") && (
           <div className="run current">
