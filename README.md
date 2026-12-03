@@ -1,7 +1,7 @@
 # YAVI — Yet Another Vocal Isolator
 
 **Rust製のローカル音源分離CLI。歌入りの音源からボーカルと伴奏を出力します。**
-Kim Vocal 2 (Mel-Band RoFormer)、または Kim 0.3 + BS-RoFormer Leap Xe 0.7 のアンサンブル + ONNX Runtime。
+Kim Vocal 2 (Mel-Band RoFormer)、または Kim 0.15 + BS-RoFormer Leap Xe 0.85 のアンサンブル + ONNX Runtime。
 利用時にPython/PyTorchは不要です。
 音源はアップロードしません。モデル取得後はオフラインで使えます。
 
@@ -32,9 +32,10 @@ ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--vers
 
 ### 高精度アンサンブル（Leap Xe、ローカル変換）
 
-`models/leapxe/` があると既定（`--preset auto`）で Kim 0.3 + Leap Xe 0.7 の重み付き平均になります。
-MUSDB18-HQ 50曲の45秒区間（PyTorchでの参照評価）でボーカルSDRが Kim単体 12.28 dB → 12.99 dB。
-重み0.3は同じ50区間で選んだため楽観的な値です（[VALIDATION.md](VALIDATION.md)）。
+`models/leapxe/` があると既定（`--preset auto`）で Kim 0.15 + Leap Xe 0.85 の重み付き平均になります。
+YAVI本体（重なり0.75）でMUSDB18-HQの45秒区間16曲を測ると、ボーカルSDRは Kim単体 12.09 dB、
+Leap Xe単体 13.30 dB、この組み合わせで 13.32 dB。重み0.15は同じ16曲で選んだため楽観的な値です
+（PyTorchで選んだ0.3は13.26 dB。[VALIDATION.md](VALIDATION.md)）。`--kim-weight 0.3` で以前の配合に戻せます。
 Leap Xe の重みには利用条件の記載がないため、YAVIはダウンロード・同梱・再配布をしません。
 自分の環境で一度だけ変換します（開発時のみPythonを使用。変換物は公開しないでください）。
 
@@ -42,7 +43,7 @@ Leap Xe の重みには利用条件の記載がないため、YAVIはダウン�
 # scripts/convert-leapxe.py 冒頭のURLから ckpt と yaml を DIR に取得してから
 pip install torch==2.15.0 bs-roformer==0.3.10 rotary-embedding-torch==0.9.2 onnx==1.23.2 onnxruntime==1.32.0 einops==0.8.2 pyyaml numpy
 python scripts/convert-leapxe.py DIR models/leapxe   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
-./target/release/yavi song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.3
+./target/release/yavi song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.15
 ```
 
 Leap Xe は約20秒区切り（短くすると精度が落ちるため）で、グラフを34個（前処理、16層×時間/帯域、後処理）に

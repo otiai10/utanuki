@@ -37,7 +37,8 @@ struct Cli {
     #[arg(long, default_value = "models/leapxe")]
     leapxe_model: PathBuf,
     /// Ensemble weight of Kim; Leap Xe gets the rest. Vocals = w*Kim + (1-w)*LeapXe.
-    #[arg(long, default_value_t = 0.3)]
+    /// 0.15 was best for YAVI's graphs at overlap 0.75 on 16 MUSDB clips (0.3 was chosen with PyTorch).
+    #[arg(long, default_value_t = 0.15)]
     kim_weight: f32,
     /// Explicit ONNX Runtime shared library (otherwise ORT_DYLIB_PATH / system library).
     #[arg(long)]

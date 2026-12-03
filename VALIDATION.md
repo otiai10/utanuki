@@ -44,8 +44,9 @@ Ensemble weight on the same 16 clips (in-sample, so optimistic):
 | overlap 0.75 | 13.299 | 13.324 | 13.322 | 13.310 | 13.258 |
 
 With YAVI's graphs the best Kim weight is lower (0.1–0.15) than the 0.3 chosen with PyTorch; at 0.75,
-0.3 Kim is below Leap Xe alone on average. The default stays 0.3 (approved by listening) until
-checked on clips not used for tuning.
+0.3 Kim is below Leap Xe alone on average. The default is now 0.15 (user's decision, 2026-12-03);
+it has not been checked on clips outside these 16. The approved listening render used 0.3
+(`--kim-weight 0.3` reproduces it).
 
 ### Parity with the approved PyTorch output (full song, 2:58)
 
