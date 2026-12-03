@@ -1,0 +1,39 @@
+// The Rust side (src-tauri/src/main.rs): commands and the events they stream.
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Settings } from "./settings";
+
+export type EngineEvent =
+  | { kind: "log"; message: string }
+  | { kind: "busy"; message: string }
+  | { kind: "idle" }
+  | { kind: "start"; label: string; chunks: number; stepsPerChunk: number }
+  | { kind: "step"; done: number }
+  | { kind: "chunkDone" }
+  | { kind: "finish" }
+  | { kind: "download"; label: string; done: number; total: number | null };
+
+export type Status = {
+  dataDir: string;
+  runtime: string | null;
+  kim: boolean;
+  leapxe: boolean;
+  autoBackend: string;
+};
+
+export type Separated = { output: string; vocals: string; instrumental: string };
+
+function channel(onEvent: (e: EngineEvent) => void) {
+  const ch = new Channel<EngineEvent>();
+  ch.onmessage = onEvent;
+  return ch;
+}
+
+export const status = () => invoke<Status>("status");
+
+export const setup = (backend: string, onEvent: (e: EngineEvent) => void) =>
+  invoke<{ needsRestart: boolean }>("setup", { backend, onEvent: channel(onEvent) });
+
+export const separate = (input: string, settings: Settings, onEvent: (e: EngineEvent) => void) =>
+  invoke<Separated>("separate", { input, settings, onEvent: channel(onEvent) });
+
+export const restart = () => invoke("restart");

@@ -1,5 +1,9 @@
 [workspace]
-members = ["core", "command"]
+members = ["core", "command", "desktop/src-tauri"]
+# The desktop app needs its frontend built first (desktop/dist) and is macOS/Windows only, so a
+# plain `cargo build`/`test` at the root covers the engine and the command line; build the app with
+# `pnpm tauri build` in desktop/.
+default-members = ["core", "command"]
 resolver = "3"
 
 [workspace.package]
