@@ -113,6 +113,12 @@ impl Transform {
     }
 }
 
+/// Model calls `separate` makes for `len` samples.
+pub fn chunk_count(len: usize, overlap: f64, geometry: Geometry) -> usize {
+    let hop = (geometry.chunk as f64 * (1.0 - overlap)).round() as usize;
+    (geometry.chunk / 2 + len).div_ceil(hop)
+}
+
 pub fn separate<F>(
     audio: &[Vec<f32>],
     overlap: f64,
@@ -143,8 +149,7 @@ where
     let mut out = vec![vec![0.0f32; len]; 2];
     let mut weights = vec![0.0f32; len];
     let transform = Transform::new(geometry);
-    let total = (pad + len).div_ceil(hop);
-    for (step, start) in (0..pad + len).step_by(hop).enumerate() {
+    for start in (0..pad + len).step_by(hop) {
         let mut chunk = vec![vec![0.0; chunk_len]; 2];
         for (c, samples) in chunk.iter_mut().enumerate() {
             for (j, v) in samples.iter_mut().enumerate() {
@@ -155,7 +160,6 @@ where
             }
         }
         let spec = transform.stft(&chunk);
-        eprintln!("Running model chunk {}/{}", step + 1, total);
         let spec = infer(spec)?;
         ensure!(
             spec.len() == geometry.spec_len(),
@@ -175,7 +179,6 @@ where
                 }
             }
         }
-        eprintln!("Separating {}/{} chunks", step + 1, total);
     }
     for channel in &mut out {
         for (v, w) in channel.iter_mut().zip(&weights) {
@@ -216,6 +219,13 @@ mod tests {
                 let x: Vec<f32> = (0..n).map(|i| (i as f32 * 0.033).sin() * 0.2).collect();
                 let y = separate(&[x.clone(), x.clone()], 0.5, g, Ok).unwrap();
                 assert_eq!(y[0].len(), n);
+                let mut calls = 0;
+                separate(&[x.clone(), x.clone()], 0.5, g, |s| {
+                    calls += 1;
+                    Ok(s)
+                })
+                .unwrap();
+                assert_eq!(calls, chunk_count(n, 0.5, g));
                 assert!(x.iter().zip(&y[0]).all(|(a, b)| (a - b).abs() < 2e-6));
             }
         }

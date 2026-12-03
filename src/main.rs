@@ -2,6 +2,7 @@ mod audio;
 mod dsp;
 mod model;
 mod onnx_rewrite;
+mod progress;
 mod runtime;
 
 use anyhow::{Context, Result, ensure};
@@ -198,6 +199,23 @@ fn run() -> Result<()> {
     if mixture.len() == 1 {
         mixture.push(mixture[0].clone());
     }
+    progress::log(format!(
+        "Input: {}, {} Hz, {} ch; {}",
+        progress::duration(std::time::Duration::from_secs_f64(
+            original.channels[0].len() as f64 / original.rate as f64
+        )),
+        original.rate,
+        original.channels.len(),
+        models
+            .iter()
+            .map(|(spec, _, w)| format!(
+                "{} x{w:.2} ({} chunks)",
+                spec.name,
+                dsp::chunk_count(mixture[0].len(), args.overlap, spec.geometry)
+            ))
+            .collect::<Vec<_>>()
+            .join(" + ")
+    ));
     let started = Instant::now();
     let mut blended = vec![vec![0.0f32; mixture[0].len()]; 2];
     let mut reports = Vec::new();
@@ -205,8 +223,19 @@ fn run() -> Result<()> {
     for (i, (spec, path, weight)) in models.iter().enumerate() {
         let profile_dir = stage.path().join(format!("ort{i}"));
         std::fs::create_dir_all(&profile_dir)?;
+        let label = format!("[{}/{}] {}", i + 1, models.len(), spec.name);
         let load_started = Instant::now();
-        let mut runner = model::Runner::new(
+        let may_compile =
+            cfg!(target_os = "macos") && matches!(args.device, Device::Auto | Device::Coreml);
+        let spin = progress::spinner(format!(
+            "{label}: loading{}",
+            if may_compile {
+                " (the first Core ML run compiles the model and can take minutes)"
+            } else {
+                ""
+            }
+        ));
+        let runner = model::Runner::new(
             spec,
             path,
             model::RunOptions {
@@ -218,13 +247,30 @@ fn run() -> Result<()> {
                 keep_traces: args.profile,
                 coreml: &coreml,
             },
-        )?;
+        );
+        spin.finish_and_clear();
+        let mut runner = runner?;
         let selected = runner.device;
         device = selected;
         let load_seconds = load_started.elapsed().as_secs_f64();
-        eprintln!("{} session ready in {load_seconds:.1}s", spec.name);
+        progress::log(format!(
+            "{label}: ready on {} in {load_seconds:.1}s",
+            selected.label()
+        ));
         let model_started = Instant::now();
-        let separated = dsp::separate(&mixture, args.overlap, spec.geometry, |s| runner.infer(s))?;
+        let mut task = progress::Task::new(
+            label.clone(),
+            dsp::chunk_count(mixture[0].len(), args.overlap, spec.geometry),
+            runner.steps_per_chunk(),
+        );
+        runner.progress = Some(task.bar.clone());
+        let separated = dsp::separate(&mixture, args.overlap, spec.geometry, |s| {
+            let out = runner.infer(s);
+            task.chunk_done();
+            out
+        })?;
+        task.finish();
+        runner.progress = None;
         let separation_seconds = model_started.elapsed().as_secs_f64();
         for (out, channel) in blended.iter_mut().zip(&separated) {
             for (o, v) in out.iter_mut().zip(channel) {
@@ -255,18 +301,17 @@ fn run() -> Result<()> {
                 )
             })
             .collect();
-        eprintln!(
-            "{}: {separation_seconds:.1}s; executed provider events: {provider_nodes:?}; time share: {share:?}",
-            spec.name
-        );
+        progress::log(format!(
+            "{label}: executed provider events: {provider_nodes:?}; time share: {share:?}"
+        ));
         reports.push(serde_json::json!({"model":spec.name,"model_sha256":spec.sha,"weight":weight,
             "chunk":spec.geometry.chunk,"stft_hop":spec.geometry.hop,"provider_selected":selected.label(),
             "provider_node_events":provider_nodes,"provider_duration_us":provider_us,
             "session_load_seconds":load_seconds,"separation_seconds":separation_seconds}));
     }
     if device == Device::Coreml {
-        eprintln!(
-            "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution."
+        progress::log(
+            "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution.",
         );
     }
     let mut vocals: Vec<Vec<f32>> = blended
@@ -317,7 +362,11 @@ fn run() -> Result<()> {
     {
         std::fs::rename(stage.path().join(file), output.join(file))?;
     }
-    eprintln!("Saved {}", output.display());
+    progress::log(format!(
+        "Saved {} ({} total)",
+        output.display(),
+        progress::duration(started.elapsed())
+    ));
     Ok(())
 }
 

@@ -395,6 +395,8 @@ pub struct Runner<'a> {
     graphs: Option<Graphs>,
     sessions_opened: usize,
     trace: Trace,
+    /// Advanced once per graph run.
+    pub progress: Option<indicatif::ProgressBar>,
 }
 
 impl<'a> Runner<'a> {
@@ -420,12 +422,12 @@ impl<'a> Runner<'a> {
                 }
             }
         }
-        eprintln!(
+        crate::progress::log(format!(
             "{}: requested {}, selected {} (GPU execution is checked from the runtime profile)",
             spec.name,
             opts.requested.label(),
             device.label()
-        );
+        ));
         let mut runner = Self {
             spec,
             device,
@@ -435,6 +437,7 @@ impl<'a> Runner<'a> {
             graphs: None,
             sessions_opened: 0,
             trace: Trace::default(),
+            progress: None,
         };
         runner.graphs = Some(match spec.layout {
             Layout::Single { .. } => Graphs::Single(runner.open(&runner.model_path.clone())?),
@@ -456,7 +459,6 @@ impl<'a> Runner<'a> {
                 }
             }
         });
-        eprintln!("Model loaded");
         Ok(runner)
     }
 
@@ -486,8 +488,8 @@ impl<'a> Runner<'a> {
                         std::fs::create_dir_all(cache)?;
                         ep = ep.with_model_cache_dir(cache.display());
                     }
-                    _ => eprintln!(
-                        "Core ML cache disabled: the graph is compiled on every load (slow)"
+                    _ => crate::progress::log(
+                        "Core ML cache disabled: the graph is compiled on every load (slow)",
                     ),
                 }
                 builder.with_execution_providers([ep.build().error_on_failure()])?
@@ -529,14 +531,27 @@ impl<'a> Runner<'a> {
         let Some(Graphs::Split { dir, loaded, .. }) = self.graphs.as_mut() else {
             unreachable!()
         };
-        if let Some(map) = loaded {
-            return f(map.get_mut(name).context("Missing split graph")?);
+        let result = if let Some(map) = loaded {
+            f(map.get_mut(name).context("Missing split graph")?)
+        } else {
+            let path = dir.join(name);
+            let mut session = self.open(&path)?;
+            let result = f(&mut session);
+            self.close(session)?;
+            result
+        };
+        if let Some(p) = &self.progress {
+            p.inc(1);
         }
-        let path = dir.join(name);
-        let mut session = self.open(&path)?;
-        let result = f(&mut session);
-        self.close(session)?;
         result
+    }
+
+    /// Graph runs per chunk (the unit of `progress`).
+    pub fn steps_per_chunk(&self) -> usize {
+        match self.spec.layout {
+            Layout::Single { .. } => 1,
+            Layout::Split { layers } => 2 * layers + 2,
+        }
     }
 
     /// Spectrum in YAVI's interleaved layout -> vocal spectrum in the same layout.
@@ -602,6 +617,9 @@ impl<'a> Runner<'a> {
                 })?
             }
         };
+        if let (Layout::Single { .. }, Some(p)) = (self.spec.layout, &self.progress) {
+            p.inc(1);
+        }
         Ok(from_planar(&out, frames))
     }
 
