@@ -1,0 +1,27 @@
+[package]
+name = "utanuki-core"
+description = "utanuki's separation engine: local vocal/instrumental separation with ONNX Runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../README.md"
+
+[features]
+# Derive clap::ValueEnum on the option enums (used by the command-line front end).
+clap = ["dep:clap"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"], optional = true }
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic", "cuda", "coreml", "directml"] }
+rustfft = "6"
+symphonia = { version = "0.5", features = ["all"] }
+hound = "3.5"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+zip = { version = "2", default-features = false, features = ["deflate"] }

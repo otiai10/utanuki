@@ -1,4 +1,4 @@
-"""Development-only: isolate YAVI's Rust DSP from the model.
+"""Development-only: isolate utanuki's Rust DSP from the model.
 
 Runs the same pinned ONNX graph through Python onnxruntime, with STFT/iSTFT from torch and
 chunking/overlap-add from reference_engine.separate. Compares to Rust vocals and to the

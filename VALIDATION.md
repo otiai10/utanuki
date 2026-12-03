@@ -1,5 +1,8 @@
 # Validation
 
+utanuki was called YAVI (command `yavi`) until 2026-12-03. The dated records below keep the
+name used at the time; file paths are updated to the current layout.
+
 ## 2026-12-03 — Kim + Leap Xe ensemble, macOS (Apple Silicon, 48 GB)
 
 ### Model choice (MUSDB18-HQ, PyTorch reference)
@@ -25,7 +28,7 @@ The ensemble was also approved by listening on one song (the user's reference).
 
 ### Overlap 0.5 vs 0.75 (YAVI itself, Core ML)
 
-First 16 of the 50 clips above, run through the YAVI binary (`scripts/eval/yavi_bench.py`;
+First 16 of the 50 clips above, run through the YAVI binary (`scripts/eval/utanuki_bench.py`;
 clips from `scripts/eval/extract_hf.py`). Vocals SDR, dB (instrumental moves by the same amount).
 
 | | 0.5 mean | 0.75 mean | Difference | Better at 0.75 |
@@ -138,7 +141,7 @@ Root cause of the slow first Core ML attempt: ONNX Runtime's Core ML EP does not
 (~83 s, 8.7 GB peak). Turning on the EP's compiled-model cache with that 38-partition graph
 **broke later runs** (`Feature ... is required but not specified`), so it is not used.
 
-Fix: for `--device coreml` only, YAVI derives a graph in Rust (`src/onnx_rewrite.rs`) that
+Fix: for `--device coreml` only, YAVI derives a graph in Rust (`core/src/onnx_rewrite.rs`) that
 replaces each `ReduceL2(x)` with `Sqrt(ReduceSum(x*x))`. The derived file is SHA-256 pinned
 (`COREML_MODEL_SHA`), stored under `models/coreml/`, and carries a `COREML_CACHE_KEY`.
 Core ML then takes the whole graph as one partition and the compiled cache works.

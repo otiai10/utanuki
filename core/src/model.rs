@@ -1,6 +1,8 @@
-use crate::dsp::{BINS, Geometry};
+use crate::{
+    Reporter,
+    dsp::{BINS, Geometry},
+};
 use anyhow::{Context, Result, ensure};
-use clap::ValueEnum;
 use ort::{
     execution_providers::{
         CPUExecutionProvider, CUDAExecutionProvider, CoreMLExecutionProvider,
@@ -50,7 +52,7 @@ pub const KIM: Spec = Spec {
     url: Some(
         "https://huggingface.co/audiojs/mel-roformer/resolve/c1aba02c00a0bee852d6754fe6ede8164f90a4b3/mel-roformer.fp16.onnx",
     ),
-    how_to_get: "run `yavi download-model` first",
+    how_to_get: "run `utanuki download-model` first",
     sha: "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
     layout: Layout::Single {
         coreml_sha: "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871",
@@ -61,7 +63,7 @@ pub const KIM: Spec = Spec {
     },
 };
 
-/// unwa BS-RoFormer Leap Xe (vocals). Its weights state no license, so YAVI does not download or
+/// unwa BS-RoFormer Leap Xe (vocals). Its weights state no license, so utanuki does not download or
 /// redistribute it; convert it locally with `scripts/convert-leapxe.py` (see VALIDATION.md).
 pub const LEAPXE: Spec = Spec {
     name: "BS-RoFormer Leap Xe",
@@ -136,13 +138,13 @@ pub fn verify(spec: &Spec, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn download(spec: &Spec, path: &Path) -> Result<()> {
+pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()> {
     let url = spec
         .url
         .with_context(|| format!("{} is not downloadable; {}", spec.name, spec.how_to_get))?;
     if path.exists() {
         verify(spec, path)?;
-        eprintln!("Model already cached and verified");
+        reporter.log("Model already cached and verified");
         return Ok(());
     }
     let parent = path
@@ -166,17 +168,18 @@ pub fn download(spec: &Spec, path: &Path) -> Result<()> {
         tmp.write_all(&buf[..n])?;
         bytes += n as u64;
         if bytes / (64 * 1024 * 1024) != (bytes - n as u64) / (64 * 1024 * 1024) {
-            eprintln!("Downloaded {} MiB", bytes / 1024 / 1024);
+            reporter.log(&format!("Downloaded {} MiB", bytes / 1024 / 1024));
         }
     }
     tmp.flush()?;
     verify(spec, tmp.path())?;
     tmp.persist_noclobber(path)?;
-    eprintln!("Saved verified model: {}", path.display());
+    reporter.log(&format!("Saved verified model: {}", path.display()));
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum Device {
     Auto,
     Cpu,
@@ -236,7 +239,8 @@ pub fn available() -> Vec<(&'static str, bool)> {
 }
 
 /// Which Apple compute units Core ML may use for the nodes assigned to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum CoreMlUnits {
     /// CPU + GPU (default).
     Gpu,
@@ -282,6 +286,7 @@ fn coreml_model(
     coreml_sha: &str,
     original: &Path,
     opts: &CoreMlOptions,
+    reporter: &dyn Reporter,
 ) -> Result<(PathBuf, PathBuf)> {
     let key = format!("{}{}", &spec.sha[..16], COREML_REWRITE);
     let dir = opts.dir.join(&key);
@@ -290,10 +295,10 @@ fn coreml_model(
     if derived.is_file() && sha256_file(&derived)? == coreml_sha {
         return Ok((derived, cache));
     }
-    eprintln!(
+    reporter.log(&format!(
         "Preparing Core ML graph for {} (ReduceL2 -> Sqrt(ReduceSum(x*x)))",
         spec.name
-    );
+    ));
     let bytes = std::fs::read(original)?;
     let (out, count) = crate::onnx_rewrite::rewrite_reduce_l2(&bytes, &key)?;
     drop(bytes);
@@ -320,6 +325,8 @@ pub struct RunOptions<'a> {
     /// Keep the trace files in `profile_dir` instead of deleting them after reading.
     pub keep_traces: bool,
     pub coreml: &'a CoreMlOptions,
+    /// Receives status lines and one [`Reporter::step`] per graph run.
+    pub reporter: &'a dyn Reporter,
 }
 
 fn select_device(requested: Device, strict: bool) -> Result<Device> {
@@ -395,8 +402,6 @@ pub struct Runner<'a> {
     graphs: Option<Graphs>,
     sessions_opened: usize,
     trace: Trace,
-    /// Advanced once per graph run.
-    pub progress: Option<indicatif::ProgressBar>,
 }
 
 impl<'a> Runner<'a> {
@@ -407,7 +412,8 @@ impl<'a> Runner<'a> {
         if device == Device::Coreml {
             match spec.layout {
                 Layout::Single { coreml_sha } => {
-                    let (derived, cache) = coreml_model(spec, coreml_sha, path, opts.coreml)?;
+                    let (derived, cache) =
+                        coreml_model(spec, coreml_sha, path, opts.coreml, opts.reporter)?;
                     model_path = derived;
                     coreml_cache = Some(cache);
                 }
@@ -422,7 +428,7 @@ impl<'a> Runner<'a> {
                 }
             }
         }
-        crate::progress::log(format!(
+        opts.reporter.log(&format!(
             "{}: requested {}, selected {} (GPU execution is checked from the runtime profile)",
             spec.name,
             opts.requested.label(),
@@ -437,7 +443,6 @@ impl<'a> Runner<'a> {
             graphs: None,
             sessions_opened: 0,
             trace: Trace::default(),
-            progress: None,
         };
         runner.graphs = Some(match spec.layout {
             Layout::Single { .. } => Graphs::Single(runner.open(&runner.model_path.clone())?),
@@ -488,9 +493,9 @@ impl<'a> Runner<'a> {
                         std::fs::create_dir_all(cache)?;
                         ep = ep.with_model_cache_dir(cache.display());
                     }
-                    _ => crate::progress::log(
-                        "Core ML cache disabled: the graph is compiled on every load (slow)",
-                    ),
+                    _ => opts
+                        .reporter
+                        .log("Core ML cache disabled: the graph is compiled on every load (slow)"),
                 }
                 builder.with_execution_providers([ep.build().error_on_failure()])?
             }
@@ -540,13 +545,11 @@ impl<'a> Runner<'a> {
             self.close(session)?;
             result
         };
-        if let Some(p) = &self.progress {
-            p.inc(1);
-        }
+        self.opts.reporter.step();
         result
     }
 
-    /// Graph runs per chunk (the unit of `progress`).
+    /// Graph runs per chunk (the unit of [`Reporter::step`]).
     pub fn steps_per_chunk(&self) -> usize {
         match self.spec.layout {
             Layout::Single { .. } => 1,
@@ -554,7 +557,7 @@ impl<'a> Runner<'a> {
         }
     }
 
-    /// Spectrum in YAVI's interleaved layout -> vocal spectrum in the same layout.
+    /// Spectrum in utanuki's interleaved layout -> vocal spectrum in the same layout.
     pub fn infer(&mut self, spec: Vec<f32>) -> Result<Vec<f32>> {
         let geometry = self.spec.geometry;
         let frames = geometry.frames();
@@ -617,8 +620,8 @@ impl<'a> Runner<'a> {
                 })?
             }
         };
-        if let (Layout::Single { .. }, Some(p)) = (self.spec.layout, &self.progress) {
-            p.inc(1);
+        if let Layout::Single { .. } = self.spec.layout {
+            self.opts.reporter.step();
         }
         Ok(from_planar(&out, frames))
     }
@@ -680,7 +683,7 @@ fn transpose01(x: &[f32], a: usize, b: usize, d: usize) -> Vec<f32> {
     out
 }
 
-/// YAVI's interleaved spectrum [freq, channel, frame, re/im] -> model layout [1, 4, freq, frame].
+/// utanuki's interleaved spectrum [freq, channel, frame, re/im] -> model layout [1, 4, freq, frame].
 fn to_planar(spec: &[f32], frames: usize) -> Vec<f32> {
     let mut planar = vec![0.0f32; spec.len()];
     for f in 0..BINS {

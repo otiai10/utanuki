@@ -1,4 +1,4 @@
-"""Development-only parity check. The yavi application never starts Python.
+"""Development-only parity check. The utanuki application never starts Python.
 
 pip install torch==2.15.0 bs-roformer==0.3.10 huggingface-hub numpy scipy soundfile
 python scripts/compare-reference.py INPUT_44100_STEREO.wav RUST_OUTPUT/vocals.wav

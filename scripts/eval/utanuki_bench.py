@@ -1,8 +1,8 @@
-"""Run the YAVI binary over MUSDB clips (extract_hf.py output) and score Kim, Leap Xe and their blend.
+"""Run the utanuki binary over MUSDB clips (extract_hf.py output) and score Kim, Leap Xe and their blend.
 
 Each (preset, overlap) runs once per track into OUT/<preset>_o<overlap>/<track>/ and is skipped when present,
 so the run can be resumed. Scores use the same whole-clip SDR as evaluate.py.
-usage: yavi_bench.py YAVI DATA_DIR OUT_DIR --overlaps 0.5 0.75 [--device coreml] [--runtime LIB] [--kim-weight 0.3]
+usage: utanuki_bench.py UTANUKI DATA_DIR OUT_DIR --overlaps 0.5 0.75 [--device coreml] [--runtime LIB] [--kim-weight 0.3]
 """
 import argparse, json, subprocess, sys, time
 from pathlib import Path
@@ -15,7 +15,7 @@ def sdr(ref, est):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('yavi'); p.add_argument('data', type=Path); p.add_argument('out', type=Path)
+    p.add_argument('utanuki'); p.add_argument('data', type=Path); p.add_argument('out', type=Path)
     p.add_argument('--overlaps', type=float, nargs='+', default=[0.5])
     p.add_argument('--presets', nargs='+', default=['kim', 'leapxe'])
     p.add_argument('--device', default='coreml'); p.add_argument('--runtime')
@@ -28,7 +28,7 @@ def main():
     for preset, overlap, t in todo:
         dest = a.out / f'{preset}_o{overlap}' / t.name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [a.yavi, str(t / 'mixture.wav'), '-o', str(dest), '--preset', preset, '--overlap', str(overlap), '--device', a.device]
+        cmd = [a.utanuki, str(t / 'mixture.wav'), '-o', str(dest), '--preset', preset, '--overlap', str(overlap), '--device', a.device]
         if a.runtime:
             cmd += ['--runtime', a.runtime]
         r = subprocess.run(cmd, capture_output=True, text=True)
