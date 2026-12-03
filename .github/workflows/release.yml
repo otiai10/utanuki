@@ -43,7 +43,7 @@ jobs:
             7z a "$name.zip" "$name" > /dev/null
             echo "ASSET=$name.zip" >> "$GITHUB_ENV"
           else
-            cp target/release/utanuki scripts/install-runtime.sh "$name/"
+            cp target/release/utanuki "$name/"
             tar czf "$name.tar.gz" "$name"
             echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
           fi
