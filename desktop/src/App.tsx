@@ -259,6 +259,7 @@ export default function App() {
         <SettingsPanel
           settings={settings}
           onChange={setSettings}
+          busy={running}
           onClose={() => setShowSettings(false)}
           onSetup={() => {
             setShowSettings(false);
@@ -446,6 +447,8 @@ function Log({ lines }: { lines: string[] }) {
 function SettingsPanel(props: {
   settings: Settings;
   onChange: (s: Settings) => void;
+  /** A job is running: the runtime must not be replaced now. */
+  busy: boolean;
   onClose: () => void;
   onSetup: () => void;
 }) {
@@ -509,7 +512,7 @@ function SettingsPanel(props: {
           <button className="ghost" onClick={() => props.onChange(DEFAULTS)}>
             {t.reset}
           </button>
-          <button className="ghost" onClick={props.onSetup}>
+          <button className="ghost" onClick={props.onSetup} disabled={props.busy}>
             {t.setupAgain}
           </button>
         </div>

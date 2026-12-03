@@ -26,7 +26,10 @@
       "assetProtocol": {
         "enable": true,
         "scope": []
-      }
+      },
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {

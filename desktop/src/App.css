@@ -86,3 +86,4 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .field small { color: var(--muted); }
 .field.bad input { border-color: var(--bad); }
 .field.bad small { color: var(--bad); font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
