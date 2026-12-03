@@ -64,15 +64,7 @@ pub fn installed(dir: &Path) -> Option<(PathBuf, String)> {
     let provenance: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("provenance.json")).ok()?).ok()?;
     let backend = provenance["backend"].as_str().unwrap_or("").to_string();
-    let library = match provenance["library"].as_str() {
-        Some(name) => dir.join(name),
-        // Runtimes downloaded before the provenance recorded the library's name.
-        None => std::fs::read_dir(dir)
-            .ok()?
-            .filter_map(|e| e.ok())
-            .find(|e| e.file_name().to_str().is_some_and(is_library))?
-            .path(),
-    };
+    let library = dir.join(provenance["library"].as_str()?);
     library.is_file().then_some((library, backend))
 }
 
@@ -232,41 +224,12 @@ mod tests {
     #[test]
     fn installed_reads_the_library_named_in_the_provenance() {
         let dir = tempfile::tempdir().unwrap();
+        let provenance = br#"{"backend":"coreml","library":"libonnxruntime.1.32.0.dylib"}"#;
+        std::fs::write(dir.path().join("provenance.json"), provenance).unwrap();
+        assert!(installed(dir.path()).is_none(), "library file is missing");
         std::fs::write(dir.path().join("libonnxruntime.1.32.0.dylib"), b"").unwrap();
-        std::fs::write(
-            dir.path().join("provenance.json"),
-            br#"{"backend":"coreml","library":"libonnxruntime.1.32.0.dylib"}"#,
-        )
-        .unwrap();
         let (library, backend) = installed(dir.path()).unwrap();
         assert_eq!(library, dir.path().join("libonnxruntime.1.32.0.dylib"));
         assert_eq!(backend, "coreml");
-    }
-
-    #[test]
-    fn installed_finds_the_library_in_an_older_runtime() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("libonnxruntime_providers_shared.so"), b"").unwrap();
-        std::fs::write(dir.path().join("libonnxruntime.so.1.32.0"), b"").unwrap();
-        std::fs::write(
-            dir.path().join("provenance.json"),
-            br#"{"package":"onnxruntime"}"#,
-        )
-        .unwrap();
-        let (library, backend) = installed(dir.path()).unwrap();
-        assert_eq!(library, dir.path().join("libonnxruntime.so.1.32.0"));
-        assert_eq!(backend, "");
-    }
-
-    #[test]
-    fn installed_is_none_without_a_runtime() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(installed(dir.path()).is_none());
-        std::fs::write(
-            dir.path().join("provenance.json"),
-            br#"{"backend":"cpu","library":"missing.so"}"#,
-        )
-        .unwrap();
-        assert!(installed(dir.path()).is_none());
     }
 }
