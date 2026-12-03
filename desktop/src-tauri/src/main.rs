@@ -191,20 +191,50 @@ struct Status {
     data_dir: PathBuf,
     /// Backend of the installed runtime, if any.
     runtime: Option<String>,
+    /// ONNX Runtime version recorded when it was installed.
+    runtime_version: Option<String>,
     kim: bool,
+    kim_path: PathBuf,
     leapxe: bool,
+    leapxe_path: PathBuf,
+    /// Bytes in the Core ML cache next to the Kim model.
+    coreml_cache_bytes: u64,
     /// What `auto` installs on this platform.
     auto_backend: &'static str,
+}
+
+/// Total size of the files under `dir` (0 when it does not exist).
+fn dir_bytes(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_bytes(&e.path()),
+            _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+        })
+        .sum()
 }
 
 #[tauri::command]
 fn status() -> Result<Status, String> {
     let status = || -> anyhow::Result<Status> {
+        let runtime_dir = paths::runtime_dir()?;
+        let provenance: Option<serde_json::Value> =
+            std::fs::read(runtime_dir.join("provenance.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+        let kim = kim_model()?;
+        let leapxe = leapxe_model()?;
         Ok(Status {
             data_dir: paths::data_dir()?,
-            runtime: runtime::installed(&paths::runtime_dir()?).map(|(_, backend)| backend),
-            kim: kim_model()?.is_file(),
-            leapxe: leapxe_model()?.is_dir(),
+            runtime: runtime::installed(&runtime_dir).map(|(_, backend)| backend),
+            runtime_version: provenance.and_then(|p| p["version"].as_str().map(String::from)),
+            kim: kim.is_file(),
+            coreml_cache_bytes: dir_bytes(&kim.with_file_name("coreml")),
+            kim_path: kim,
+            leapxe: leapxe.is_dir(),
+            leapxe_path: leapxe,
             auto_backend: runtime::auto_backend(),
         })
     };
@@ -259,6 +289,69 @@ struct Separated {
     output: PathBuf,
     vocals: PathBuf,
     instrumental: PathBuf,
+    /// From `metadata.json`: the whole run, the preset that ran, and the provider.
+    seconds: f64,
+    preset: String,
+    provider: String,
+    /// Share of graph time spent outside the CPU provider, when the trace says.
+    gpu_share: Option<f64>,
+    /// Peak level per slice of each stem, for drawing its waveform.
+    vocals_peaks: Vec<f32>,
+    instrumental_peaks: Vec<f32>,
+}
+
+/// What the choose step shows about a song before it is separated.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Track {
+    seconds: f64,
+    rate: u32,
+    channels: usize,
+}
+
+#[tauri::command]
+async fn probe(input: PathBuf) -> Result<Track, String> {
+    on_thread(move || {
+        let audio = utanuki_core::audio::read(&input)?;
+        Ok(Track {
+            seconds: audio.channels[0].len() as f64 / audio.rate as f64,
+            rate: audio.rate,
+            channels: audio.channels.len(),
+        })
+    })
+    .await
+}
+
+/// The loudest sample in each of `slices` equal slices of the file, across channels.
+fn peaks(path: &Path, slices: usize) -> anyhow::Result<Vec<f32>> {
+    let audio = utanuki_core::audio::read(path)?;
+    let len = audio.channels[0].len();
+    Ok((0..slices)
+        .map(|i| {
+            let range =
+                i * len / slices..((i + 1) * len / slices).max(i * len / slices + 1).min(len);
+            audio
+                .channels
+                .iter()
+                .flat_map(|c| c[range.clone()].iter())
+                .fold(0f32, |m, s| m.max(s.abs()))
+        })
+        .collect())
+}
+
+/// Share of the providers' graph time that ran outside the CPU provider, over all models.
+fn gpu_share(metadata: &serde_json::Value) -> Option<f64> {
+    let (mut total, mut off_cpu) = (0.0, 0.0);
+    for model in metadata["models"].as_array()? {
+        for (provider, us) in model["provider_duration_us"].as_object()? {
+            let us = us.as_f64().unwrap_or(0.0);
+            total += us;
+            if provider != "CPUExecutionProvider" {
+                off_cpu += us;
+            }
+        }
+    }
+    (total > 0.0).then(|| off_cpu / total)
 }
 
 /// `<stem>_stems` next to the input, or `<stem>_stems-2`, `-3`, … when that exists.
@@ -286,7 +379,7 @@ async fn separate(
     let output = fresh_output(&input);
     let target = output.clone();
     app.runtime_loaded.store(true, Ordering::Release);
-    on_thread(move || {
+    let done = on_thread(move || {
         let opts = utanuki_core::Options {
             preset: settings.preset,
             kim_model: kim_model()?,
@@ -303,9 +396,17 @@ async fn separate(
             coreml_dir: None,
             coreml_cache: true,
         };
-        utanuki_core::separate(&input, &target, &opts, &Window::new(on_event))
+        utanuki_core::separate(&input, &target, &opts, &Window::new(on_event))?;
+        let metadata: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(target.join("metadata.json"))?)?;
+        Ok((
+            metadata,
+            peaks(&target.join("vocals.wav"), 480)?,
+            peaks(&target.join("instrumental.wav"), 480)?,
+        ))
     })
     .await?;
+    let (metadata, vocals_peaks, instrumental_peaks) = done;
     // Let the window play the stems.
     handle
         .asset_protocol_scope()
@@ -315,6 +416,12 @@ async fn separate(
         vocals: output.join("vocals.wav"),
         instrumental: output.join("instrumental.wav"),
         output,
+        seconds: metadata["separation_seconds"].as_f64().unwrap_or(0.0),
+        preset: metadata["preset"].as_str().unwrap_or("").into(),
+        provider: metadata["provider_selected"].as_str().unwrap_or("").into(),
+        gpu_share: gpu_share(&metadata),
+        vocals_peaks,
+        instrumental_peaks,
     })
 }
 
@@ -328,7 +435,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![status, setup, separate, restart])
+        .invoke_handler(tauri::generate_handler![
+            status, setup, probe, separate, restart
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the utanuki app");
 }
@@ -346,5 +455,15 @@ mod tests {
         assert_eq!(fresh_output(&input), dir.path().join("song_stems-2"));
         std::fs::create_dir(dir.path().join("song_stems-2")).unwrap();
         assert_eq!(fresh_output(&input), dir.path().join("song_stems-3"));
+    }
+
+    #[test]
+    fn gpu_share_is_the_off_cpu_fraction_of_all_models() {
+        let metadata = serde_json::json!({"models": [
+            {"provider_duration_us": {"CoreMLExecutionProvider": 30.0, "CPUExecutionProvider": 10.0}},
+            {"provider_duration_us": {"CoreMLExecutionProvider": 60.0}},
+        ]});
+        assert_eq!(gpu_share(&metadata), Some(0.9));
+        assert_eq!(gpu_share(&serde_json::json!({"models": []})), None);
     }
 }

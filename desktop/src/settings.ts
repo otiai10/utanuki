@@ -1,8 +1,9 @@
-// The six options the window exposes. Defaults and ranges match the command line
-// (command/src/main.rs) and the engine's checks (core/src/pipeline.rs).
+// The options the window exposes (the choose step and its advanced section). Defaults and ranges
+// match the command line (command/src/main.rs) and the engine's checks (core/src/pipeline.rs).
 
 export type Settings = {
-  preset: "auto" | "kim" | "leapxe" | "ensemble";
+  /** The ensemble needs the Leap Xe graphs; without them the app separates with Kim alone. */
+  preset: "ensemble" | "kim";
   overlap: number;
   device: "auto" | "cpu" | "cuda" | "coreml" | "directml";
   kimWeight: number;
@@ -11,7 +12,7 @@ export type Settings = {
 };
 
 export const DEFAULTS: Settings = {
-  preset: "auto",
+  preset: "ensemble",
   overlap: 0.75,
   device: "auto",
   kimWeight: 0.15,
@@ -32,8 +33,9 @@ const KEY = "utanuki.settings";
 
 export function load(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return { ...DEFAULTS, ...saved };
+    const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    if (saved.preset !== "ensemble" && saved.preset !== "kim") saved.preset = DEFAULTS.preset;
+    return saved;
   } catch {
     return DEFAULTS;
   }

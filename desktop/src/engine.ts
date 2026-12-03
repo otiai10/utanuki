@@ -15,12 +15,28 @@ export type EngineEvent =
 export type Status = {
   dataDir: string;
   runtime: string | null;
+  runtimeVersion: string | null;
   kim: boolean;
+  kimPath: string;
   leapxe: boolean;
+  leapxePath: string;
+  coremlCacheBytes: number;
   autoBackend: string;
 };
 
-export type Separated = { output: string; vocals: string; instrumental: string };
+export type Track = { seconds: number; rate: number; channels: number };
+
+export type Separated = {
+  output: string;
+  vocals: string;
+  instrumental: string;
+  seconds: number;
+  preset: string;
+  provider: string;
+  gpuShare: number | null;
+  vocalsPeaks: number[];
+  instrumentalPeaks: number[];
+};
 
 function channel(onEvent: (e: EngineEvent) => void) {
   const ch = new Channel<EngineEvent>();
@@ -35,5 +51,7 @@ export const setup = (backend: string, onEvent: (e: EngineEvent) => void) =>
 
 export const separate = (input: string, settings: Settings, onEvent: (e: EngineEvent) => void) =>
   invoke<Separated>("separate", { input, settings, onEvent: channel(onEvent) });
+
+export const probe = (input: string) => invoke<Track>("probe", { input });
 
 export const restart = () => invoke("restart");
