@@ -480,22 +480,20 @@ function ChooseView(props: {
 
       {props.error && <ErrorCard message={props.error.message} log={props.error.log} onBack={props.onDismissError} />}
 
-      <fieldset>
-        <legend>{t.how}</legend>
-        <div className="choice">
-          <label className={`opt ${status.leapxe ? "" : "disabled"}`}>
+      <div className="how" role="radiogroup" aria-labelledby="how-label">
+        <span id="how-label" className="how-label">{t.how}</span>
+        <div className="segmented">
+          <label className={status.leapxe ? "" : "disabled"} title={status.leapxe ? undefined : t.leapxeMissing}>
             <input type="radio" name="preset" checked={preset === "ensemble"} disabled={!status.leapxe} onChange={() => set("preset", "ensemble")} />
-            <span className="h">{t.ensemble}</span>
-            <span className="d">{t.ensembleDesc}</span>
+            {t.ensemble}
           </label>
-          <label className="opt">
+          <label>
             <input type="radio" name="preset" checked={preset === "kim"} onChange={() => set("preset", "kim")} />
-            <span className="h">{t.kimOnly}</span>
-            <span className="d">{t.kimOnlyDesc}</span>
+            {t.kimOnly}
           </label>
         </div>
-        {!status.leapxe && <p className="hint">{t.leapxeMissing}</p>}
-      </fieldset>
+        <span className="hint">{status.leapxe ? (preset === "ensemble" ? t.ensembleDesc : t.kimOnlyDesc) : t.leapxeMissing}</span>
+      </div>
 
       <details open={bad.length > 0 || undefined}>
         <summary>{t.advanced}</summary>
