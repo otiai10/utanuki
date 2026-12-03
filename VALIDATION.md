@@ -23,6 +23,30 @@ with a temporary directory; only the per-model result files for the first two ro
 Leap Xe's training data is not published; overlap with MUSDB18 cannot be ruled out.
 The ensemble was also approved by listening on one song (the user's reference).
 
+### Overlap 0.5 vs 0.75 (YAVI itself, Core ML)
+
+First 16 of the 50 clips above, run through the YAVI binary (`scripts/eval/yavi_bench.py`;
+clips from `scripts/eval/extract_hf.py`). Vocals SDR, dB (instrumental moves by the same amount).
+
+| | 0.5 mean | 0.75 mean | Difference | Better at 0.75 |
+|---|---:|---:|---:|---:|
+| Kim | 12.041 | 12.092 | +0.052 | 16/16 |
+| Leap Xe | 13.155 | 13.299 | +0.144 | 16/16 |
+| 0.3 Kim + 0.7 Leap Xe | 13.176 | 13.258 | +0.083 | 16/16 |
+
+The default overlap is now 0.75 (twice the model calls).
+
+Ensemble weight on the same 16 clips (in-sample, so optimistic):
+
+| Kim weight | 0 | 0.1 | 0.15 | 0.2 | 0.3 |
+|---|---:|---:|---:|---:|---:|
+| overlap 0.5 | 13.155 | 13.204 | 13.212 | 13.210 | 13.176 |
+| overlap 0.75 | 13.299 | 13.324 | 13.322 | 13.310 | 13.258 |
+
+With YAVI's graphs the best Kim weight is lower (0.1–0.15) than the 0.3 chosen with PyTorch; at 0.75,
+0.3 Kim is below Leap Xe alone on average. The default stays 0.3 (approved by listening) until
+checked on clips not used for tuning.
+
 ### Parity with the approved PyTorch output (full song, 2:58)
 
 Reference: the approved PyTorch ensemble rendered from the ffmpeg decode of the song.

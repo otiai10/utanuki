@@ -51,7 +51,9 @@ struct Cli {
     strict_gpu: bool,
     #[arg(long, default_value_t = 4)]
     threads: usize,
-    #[arg(long, default_value_t = 0.5)]
+    /// Fraction of each chunk shared with the next. 0.75 measured better than 0.5 on 16/16 MUSDB clips
+    /// (vocals +0.05 dB Kim, +0.14 dB Leap Xe) at twice the model calls.
+    #[arg(long, default_value_t = 0.75)]
     overlap: f64,
     /// Keep the runtime traces in the output directory (ort0/, ort1/: one file per loaded graph).
     #[arg(long)]
