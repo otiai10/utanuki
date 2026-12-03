@@ -107,6 +107,10 @@ td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text
 th.num { text-align: right; }
 tr.best td { font-weight: 700; }
 tr.best td.num { color: var(--teal); }
+.tag { display: inline-block; font-size: .8rem; padding: 1px 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+#env td { white-space: normal; }
+#env td:nth-child(2) { white-space: nowrap; }
+.tag.ok { background: var(--teal-soft); border-color: transparent; color: var(--teal); }
 .caption { font-size: .88rem; color: var(--muted); margin-top: .8em; max-width: 46em; }
 
 ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 18px; }
@@ -131,6 +135,11 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
   .tanuki-wrap { order: -1; width: min(70%, 260px); }
   .grid3 { grid-template-columns: minmax(0,1fr); }
   .split { grid-template-columns: minmax(0,1fr); }
+  #env thead { display: none; }
+  #env tr, #env td { display: block; }
+  #env tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  #env tr:last-child { border-bottom: 0; }
+  #env td { border: 0; padding: 3px 16px; }
   .arrow { transform: rotate(90deg); justify-self: center; }
   .credit { grid-template-columns: 1fr; gap: 2px; }
   .top nav { display: none; }
@@ -143,6 +152,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
     <a class="mark" href="#"><img src="favicon.png" alt="" width="32" height="32">utanuki</a>
     <nav aria-label="ページ内リンク">
       <a href="#accuracy">精度</a>
+      <a href="#env">動作環境</a>
       <a href="#start">使い方</a>
       <a href="#credits">ライセンス</a>
       <a href="https://github.com/otiai10/utanuki">GitHub</a>
@@ -178,7 +188,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
     <h2 id="why">特徴</h2>
     <div class="grid3">
       <div class="card"><div class="ico">01</div><h3>手元で完結</h3><p>音源は外に出ません。モデルを一度取得したあとは、オフラインで使えます。</p></div>
-      <div class="card"><div class="ico">02</div><h3>GPU で処理</h3><p>Mac は Core ML、NVIDIA は CUDA、Windows は DirectML。GPU がなければ CPU と明示して動きます。</p></div>
+      <div class="card"><div class="ico">02</div><h3>GPU で処理</h3><p>Mac は Core ML で動かしています。NVIDIA の CUDA と Windows の DirectML にも対応していますが、まだ実機で確かめていません。GPU がなければ CPU と明示して動きます。</p></div>
       <div class="card"><div class="ico">03</div><h3>精度を優先</h3><p>時間がかかっても、精度を落とす近道はとりません。2 つのモデルを合成するアンサンブルが既定です。</p></div>
     </div>
   </section>
@@ -199,6 +209,23 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
     <p class="caption">処理時間の目安: 2 分 58 秒の曲をアンサンブルで、Apple Silicon の Core ML（2 回目以降）で約 4 分 47 秒（重なり 0.5 で計測。既定の 0.75 ではその約 2 倍）。初回はモデルのコンパイルでさらに数分かかります。</p>
   </section>
 
+  <section id="env" aria-labelledby="ev">
+    <h2 id="ev">動作環境</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>環境</th><th>確認状況</th><th>ランタイムの入れ方</th></tr></thead>
+        <tbody>
+          <tr class="best"><td>macOS（Apple Silicon）・Core ML</td><td><span class="tag ok">実機で確認済み・おすすめ</span></td><td><code>download-runtime --backend coreml</code></td></tr>
+          <tr><td>macOS・Linux（x86_64）・CPU</td><td><span class="tag ok">実機で確認済み</span></td><td><code>download-runtime --backend cpu</code></td></tr>
+          <tr><td>Linux ＋ NVIDIA GPU・CUDA</td><td><span class="tag">未確認</span></td><td><code>download-runtime --backend cuda</code>。NVIDIA ドライバ・CUDA・cuDNN も必要</td></tr>
+          <tr><td>Windows（x86_64）・DirectML</td><td><span class="tag">未確認</span></td><td><a href="https://onnxruntime.ai/docs/install/">ONNX Runtime 公式</a>から DirectML 版を入れ、<code>--runtime</code> で指定</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="caption">メモリの目安（実測）: 2 分 58 秒の曲をアンサンブルで処理したときのピークは、Core ML の 2 回目以降で約 4.2 GB、初回のコンパイル込みで約 8.1 GB、CPU で約 5.9 GB でした（Apple Silicon・メモリ 48 GB の機体で計測）。これより少ないメモリの機体では試していません。</p>
+    <p class="caption">ディスク: モデル約 464 MB。Mac で Core ML を使う場合は、初回のコンパイル結果をキャッシュとして約 3.6 GB 保存します。</p>
+  </section>
+
   <section id="start" aria-labelledby="st">
     <h2 id="st">使い方</h2>
     <ol class="steps">
@@ -207,7 +234,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
 cd utanuki
 cargo build --release --locked</code></pre></div></li>
       <li><div><h3>ランタイムとモデルを取得する</h3><p>ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。</p>
-<pre><code>./target/release/utanuki download-runtime --backend coreml   # Mac。NVIDIA なら cuda
+<pre><code>./target/release/utanuki download-runtime --backend coreml   # Mac。NVIDIA なら cuda、GPU なしは cpu
 ./target/release/utanuki download-model</code></pre></div></li>
       <li><div><h3>分ける</h3><p><code>result/</code> に <code>vocals.wav</code> と <code>instrumental.wav</code> ができます。</p>
 <pre><code>export ORT_DYLIB_PATH=…   # download-runtime が表示したパス
