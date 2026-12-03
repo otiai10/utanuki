@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 description = "Yet Another Vocal Isolator — local Rust vocal separation"
 license = "MIT"
-repository = "https://github.com/otiai10/yavi"
+repository = "https://github.com/otiai10/utanuki"
 readme = "README.md"
 
 [dependencies]

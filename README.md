@@ -11,8 +11,8 @@ Rust stable、ONNX Runtime 1.32以上の共有ライブラリ、約464MBのモ�
 ONNX RuntimeはC/C++製です。アプリと音声処理はRustですが、完全なpure Rustではありません。
 
 ```sh
-git clone https://github.com/otiai10/yavi.git
-cd yavi
+git clone https://github.com/otiai10/utanuki.git
+cd utanuki
 cargo build --release --locked
 ./target/release/yavi download-runtime --backend cpu
 # 表示されたパスを ORT_DYLIB_PATH に設定（または各コマンドに --runtime を指定）
