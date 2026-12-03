@@ -52,7 +52,7 @@ pub const KIM: Spec = Spec {
     url: Some(
         "https://huggingface.co/audiojs/mel-roformer/resolve/c1aba02c00a0bee852d6754fe6ede8164f90a4b3/mel-roformer.fp16.onnx",
     ),
-    how_to_get: "run `utanuki download-model` first",
+    how_to_get: "run `utanuki setup` first",
     sha: "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
     layout: Layout::Single {
         coreml_sha: "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871",
@@ -200,9 +200,16 @@ impl Device {
 }
 
 pub fn init(runtime: Option<&Path>) -> Result<()> {
-    let path = runtime.map(|p| p.to_path_buf())
-        .or_else(||std::env::var_os("ORT_DYLIB_PATH").map(std::path::PathBuf::from))
-        .context("ONNX Runtime not configured: pass --runtime /path/to/libonnxruntime or set ORT_DYLIB_PATH (see scripts/install-runtime.sh)")?;
+    let path = runtime
+        .map(|p| p.to_path_buf())
+        .or_else(|| std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from))
+        .or_else(|| {
+            let dir = crate::paths::runtime_dir().ok()?;
+            crate::runtime::installed(&dir).map(|(library, _)| library)
+        })
+        .context(
+            "ONNX Runtime not found: run `utanuki setup`, or pass --runtime /path/to/libonnxruntime or set ORT_DYLIB_PATH",
+        )?;
     ensure!(
         path.is_file(),
         "Runtime library not found: {}",

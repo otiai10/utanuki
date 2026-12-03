@@ -21,25 +21,43 @@ ONNX RuntimeはC/C++製です。アプリと音声処理はRustですが、完�
 git clone https://github.com/otiai10/utanuki.git
 cd utanuki
 cargo build --release --locked
-./target/release/utanuki download-runtime --backend cpu
-# 表示されたパスを ORT_DYLIB_PATH に設定（または各コマンドに --runtime を指定）
-./target/release/utanuki download-model
+./target/release/utanuki setup        # マシンごとに一度。ランタイムとモデルを取得
 ./target/release/utanuki song.wav -o result
 ```
 
 `cargo install --path command --locked` で `utanuki` をPATHに配置できます。
-モデルの既定パスは作業ディレクトリの `models/kim-vocal-2.onnx`。
-別の場所なら `--model /absolute/path/kim-vocal-2.onnx` を指定します。
-`--runtime /absolute/path/libonnxruntime.so`（Macは `.dylib`、Windowsは `.dll`）でも
-ランタイムを指定できます。
-`download-runtime` はMicrosoftのPyPI配布wheelからネイティブ共有ライブラリだけを抽出します。
+
+`utanuki setup` は ONNX Runtime とモデル（約464MB）を、ユーザーごとのデータディレクトリに取得します。
+一度済ませれば、どのディレクトリからでも `utanuki song.wav` で動きます。再実行しても、取得済みなら検証だけして終わります。
+
+| OS | データディレクトリ |
+|---|---|
+| macOS | `~/Library/Application Support/utanuki/` |
+| Linux | `$XDG_DATA_HOME/utanuki/`（未設定なら `~/.local/share/utanuki/`） |
+| Windows | `%APPDATA%\utanuki\` |
+
+環境変数 `UTANUKI_HOME` で場所を変えられます。中身は `runtime/` と `models/` です。
+
+ランタイムは既定（`--backend auto`）で、MacならCore ML対応版、それ以外はCPU版を入れます。
+NVIDIA GPUを使うなら `utanuki setup --backend cuda` です（CUDA・DirectMLは未検証。[GPU](#gpu)参照）。
+別のバックエンドで再実行すると、新しいランタイムを取得してから入れ替えます。
+
+探す順番:
+
+- ランタイム: `--runtime` → 環境変数 `ORT_DYLIB_PATH` → `setup` が入れたもの
+- モデル: `--model` / `--leapxe-model` → 作業ディレクトリの `models/kim-vocal-2.onnx` / `models/leapxe`（あれば） → データディレクトリの `models/`
+
+作業ディレクトリの `models/` を優先するのは、`setup` 以前の配置（とその隣のCore MLキャッシュ）をそのまま使えるようにするためです。
+`setup` の代わりに、従来の `download-runtime --backend cpu --output DIR` と `download-model --output PATH` で好きな場所に取得することもできます。
+
+`setup` と `download-runtime` はMicrosoftのPyPI配布wheelからネイティブ共有ライブラリだけを抽出します。
 Pythonのインストール・起動はしません。wheelのSHA-256はバイナリに固定した値で検証し、出典を保存します。
 該当OS/アーキテクチャ/バックエンドの1.32.0パッケージがない場合は、手動導入を案内して停止します。
 ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--version` はランタイムなしで動きます。
 
 ### 高精度アンサンブル（Leap Xe、ローカル変換）
 
-`models/leapxe/` があると既定（`--preset auto`）で Kim 0.15 + Leap Xe 0.85 の重み付き平均になります。
+データディレクトリ（または作業ディレクトリ）の `models/leapxe/` があると既定（`--preset auto`）で Kim 0.15 + Leap Xe 0.85 の重み付き平均になります。
 utanuki本体（重なり0.75）でMUSDB18-HQの45秒区間16曲を測ると、ボーカルSDRは Kim単体 12.09 dB、
 Leap Xe単体 13.30 dB、この組み合わせで 13.32 dB。重み0.15は同じ16曲で選んだため楽観的な値です
 （PyTorchで選んだ0.3は13.26 dB。[VALIDATION.md](VALIDATION.md)）。`--kim-weight 0.3` で以前の配合に戻せます。
@@ -49,7 +67,8 @@ Leap Xe の重みには利用条件の記載がないため、utanukiはダウ�
 ```sh
 # scripts/convert-leapxe.py 冒頭のURLから ckpt と yaml を DIR に取得してから
 pip install torch==2.15.0 bs-roformer==0.3.10 rotary-embedding-torch==0.9.2 onnx==1.23.2 onnxruntime==1.32.0 einops==0.8.2 pyyaml numpy
-python scripts/convert-leapxe.py DIR models/leapxe   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
+# 出力先は utanuki setup が最後に表示するパス（Macなら ~/Library/Application Support/utanuki/models/leapxe）
+python scripts/convert-leapxe.py DIR "$HOME/Library/Application Support/utanuki/models/leapxe"   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
 ./target/release/utanuki song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.15
 ```
 
@@ -87,12 +106,11 @@ DirectML（Windows）の順で選び、なければCPUを明示表示して使�
 
 ```sh
 # NVIDIA/Linux: compatible CUDA/cuDNN/driver installation required
-utanuki download-runtime --backend cuda --output runtime-cuda
-# 表示された共有ライブラリを ORT_DYLIB_PATH に設定してから:
+utanuki setup --backend cuda
 utanuki song.flac --device cuda --profile -o stems
 
 # Mac: download the official macOS runtime, then inspect EP availability
-utanuki download-runtime --backend coreml --output runtime-coreml
+utanuki setup
 utanuki devices
 utanuki song.wav --device coreml --profile -o stems   # 初回は約1.5分のコンパイル、以降はキャッシュ
 
@@ -100,7 +118,7 @@ utanuki song.wav --device coreml --profile -o stems   # 初回は約1.5分のコ
 utanuki song.wav --device cuda --strict-gpu -o strict-stems
 ```
 
-Windows/DirectMLは、1.32.0のDirectML版wheelがPyPIにないため `download-runtime` では取得できません。
+Windows/DirectMLは、1.32.0のDirectML版wheelがPyPIにないため `setup` では取得できません。
 [ONNX Runtime公式](https://onnxruntime.ai/docs/install/) のDirectML対応ランタイムを入れ、`--runtime` で指定してください。
 CPU版ライブラリを入れるだけではGPUは使えません。
 
@@ -122,9 +140,9 @@ Core ML内部でのCPU/GPUスケジューリングはAppleが決めるため、C
 
 Core ML EPは `ReduceL2` に未対応のため、`--device coreml` のときだけ、検証済みモデルから
 `ReduceL2(x)` を `Sqrt(ReduceSum(x*x))` に置き換えたグラフをRustで生成します（数式上同一）。
-生成物はSHA-256固定で `models/coreml/` に保存し、グラフ全体を1つのCore MLパーティションで実行します。
+生成物はSHA-256固定でモデルの隣の `coreml/`（`setup` で入れたならデータディレクトリの `models/coreml/`）に保存し、グラフ全体を1つのCore MLパーティションで実行します。
 
-- 初回: グラフのコンパイルに約80秒、メモリ約9GB。結果を `models/coreml/<key>/<units>/`（約3.6GB）にキャッシュ。
+- 初回: グラフのコンパイルに約80秒、メモリ約9GB。結果を `coreml/<key>/<units>/`（約3.6GB）にキャッシュ。
 - 2回目以降: 読み込み約1秒。2分58秒の曲がCPU 280秒に対し約37秒（Apple Silicon 1台での実測）。
 - `--coreml-units gpu|all|ane|cpu`（既定gpu）。`all`（Neural Engine込み）は読み込みが遅く、速度向上なし。
 - `--coreml-dir DIR` で保存先変更、`--no-coreml-cache` で毎回コンパイル。
