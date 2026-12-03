@@ -1,5 +1,58 @@
 # Validation
 
+## 2026-12-03 — Kim + Leap Xe ensemble, macOS (Apple Silicon, 48 GB)
+
+### Model choice (MUSDB18-HQ, PyTorch reference)
+
+50 MUSDB18-HQ test tracks (Hugging Face parquet mirror), one 45 s window per track with the most
+vocal energy (the clip-extraction script was lost with a temporary directory). Whole-clip SDR,
+MVSEP style, not museval. 50% overlap, Hann overlap-add, as YAVI. PyTorch on MPS with the original
+checkpoints (`scripts/eval/`).
+
+| Config | Vocals mean | Vocals median | Instrumental mean |
+|---|---:|---:|---:|
+| Kim Vocal 2, 8 s chunks | 12.28 | 12.89 | 17.09 |
+| Leap Xe, 20 s chunks (881559) | 12.84 | 13.70 | 17.64 |
+| Leap Xe, 8 s chunks (352768) | 12.26 | — | — |
+| 0.3 Kim + 0.7 Leap Xe | 12.99 | — | — |
+| 0.3 Kim + 0.7 Leap Xe, Leap Xe at 8 s | 12.56 | — | — |
+
+The 0.3 weight was chosen on the same 50 clips it is reported on, so 12.99 is optimistic.
+Leap Xe's training data is not published; overlap with MUSDB18 cannot be ruled out.
+The ensemble was also approved by listening on one song (the user's reference).
+
+### Parity with the approved PyTorch output (full song, 2:58)
+
+Reference: the approved PyTorch ensemble rendered from the ffmpeg decode of the song.
+
+| YAVI run | Vocals SNR vs reference | Instrumental SNR | max abs |
+|---|---:|---:|---:|
+| CPU | 72.5 dB | 73.5 dB | 1.4e-3 |
+| Core ML | 72.5 dB | 73.5 dB | 1.4e-3 |
+| Core ML vs CPU | 129.0 dB | 130.0 dB | 1.3e-6 |
+
+The residual comes from Kim (YAVI runs the audiojs float16-weight ONNX graph; the reference used
+the float32 checkpoint, see below). The Leap Xe conversion matches PyTorch at 130 dB
+(`convert-leapxe.py` checks the split graphs, batched and zero-padded as YAVI runs them, against
+the unsplit network). Two conversions produced the same manifest SHA-256.
+
+### Memory
+
+| Run | Wall time | Peak phys footprint | Lowest system free memory |
+|---|---:|---:|---:|
+| Leap Xe as one graph, CPU, one 20 s chunk (Python ORT) | 27 s | 17.1 GB | — |
+| Leap Xe as one graph, Core ML | — | machine ran out of memory | — |
+| Leap Xe split, all 34 graphs loaded on Core ML | — | killed by the guard at 47 GB | 34% |
+| Ensemble CPU, split, `--threads 8` | 926 s | 5.9 GB | 79% |
+| Ensemble Core ML, split, first run (compiles 34 graphs) | 349 s | 6.5 GB | 77% |
+| Ensemble Core ML, split, cached | 287 s | 4.2 GB | 78% |
+
+The one-graph CPU peak is not explained by live tensors (a trace-based estimate is about 2 GB);
+RSS grows with each large intermediate through the first two layers and then plateaus.
+Splitting bounds each run's working set regardless of the cause. Peak footprint for a single
+time-attention graph grows with its batch (6 bands: 1.7 GB, 15 bands: 4.1 GB on CPU).
+Measurements ran under a watchdog that kills the process when system free memory drops below 35–45%.
+
 ## 2026-12-02 — macOS (Apple Silicon, arm64), Rust 1.97.0
 
 Build and checks: `cargo build --release --locked`, `cargo test --locked` (10 passed),

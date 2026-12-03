@@ -136,7 +136,9 @@ where
     let hop = (chunk_len as f64 * (1.0 - overlap)).round() as usize;
     let padded_len = len + 2 * pad;
     let window: Vec<f32> = (0..chunk_len)
-        .map(|i| ((0.5 - 0.5 * (2.0 * PI * i as f64 / (chunk_len - 1) as f64).cos()) as f32).max(1e-3))
+        .map(|i| {
+            ((0.5 - 0.5 * (2.0 * PI * i as f64 / (chunk_len - 1) as f64).cos()) as f32).max(1e-3)
+        })
         .collect();
     let mut out = vec![vec![0.0f32; len]; 2];
     let mut weights = vec![0.0f32; len];
@@ -186,9 +188,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    const KIM: Geometry = Geometry { chunk: 352800, hop: 441 };
+    const KIM: Geometry = Geometry {
+        chunk: 352800,
+        hop: 441,
+    };
     // Not a multiple of the hop: the last frame only partly covers the chunk.
-    const LEAP: Geometry = Geometry { chunk: 881559, hop: 512 };
+    const LEAP: Geometry = Geometry {
+        chunk: 881559,
+        hop: 512,
+    };
     #[test]
     fn stft_round_trip() {
         for g in [KIM, LEAP] {

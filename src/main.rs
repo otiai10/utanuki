@@ -32,8 +32,8 @@ struct Cli {
     /// Kim Vocal 2 ONNX graph.
     #[arg(long, default_value = "models/kim-vocal-2.onnx")]
     model: PathBuf,
-    /// Locally converted BS-RoFormer Leap Xe graph (scripts/convert-leapxe.py; not downloadable).
-    #[arg(long, default_value = "models/leapxe-vocals.onnx")]
+    /// Directory of locally converted BS-RoFormer Leap Xe graphs (scripts/convert-leapxe.py; not downloadable).
+    #[arg(long, default_value = "models/leapxe")]
     leapxe_model: PathBuf,
     /// Ensemble weight of Kim; Leap Xe gets the rest. Vocals = w*Kim + (1-w)*LeapXe.
     #[arg(long, default_value_t = 0.3)]
@@ -52,7 +52,7 @@ struct Cli {
     threads: usize,
     #[arg(long, default_value_t = 0.5)]
     overlap: f64,
-    /// Keep the runtime trace in the output directory.
+    /// Keep the runtime traces in the output directory (ort0/, ort1/: one file per loaded graph).
     #[arg(long)]
     profile: bool,
     /// Compute units Core ML may use (--device coreml/auto on macOS).
@@ -149,7 +149,7 @@ fn run() -> Result<()> {
         "--kim-weight must be 0..=1"
     );
     let preset = match args.preset {
-        Preset::Auto if args.leapxe_model.is_file() => Preset::Ensemble,
+        Preset::Auto if args.leapxe_model.is_dir() => Preset::Ensemble,
         Preset::Auto => {
             eprintln!(
                 "Using Kim Vocal 2 only; {} not found (see scripts/convert-leapxe.py for the more accurate ensemble)",
@@ -164,7 +164,11 @@ fn run() -> Result<()> {
         Preset::Leapxe => vec![(&model::LEAPXE, args.leapxe_model.as_path(), 1.0)],
         _ => vec![
             (&model::KIM, args.model.as_path(), args.kim_weight),
-            (&model::LEAPXE, args.leapxe_model.as_path(), 1.0 - args.kim_weight),
+            (
+                &model::LEAPXE,
+                args.leapxe_model.as_path(),
+                1.0 - args.kim_weight,
+            ),
         ],
     };
     // Validate input and models before loading any runtime/GPU resources.
@@ -200,42 +204,37 @@ fn run() -> Result<()> {
     let mut device = args.device;
     for (i, (spec, path, weight)) in models.iter().enumerate() {
         let profile_dir = stage.path().join(format!("ort{i}"));
+        std::fs::create_dir_all(&profile_dir)?;
         let load_started = Instant::now();
-        let (mut session, selected) = model::session(
+        let mut runner = model::Runner::new(
             spec,
             path,
-            args.device,
-            args.threads,
-            args.gpu_id,
-            args.strict_gpu,
-            &profile_dir,
-            &coreml,
+            model::RunOptions {
+                requested: args.device,
+                threads: args.threads,
+                gpu_id: args.gpu_id,
+                strict: args.strict_gpu,
+                profile_dir: &profile_dir,
+                keep_traces: args.profile,
+                coreml: &coreml,
+            },
         )?;
+        let selected = runner.device;
         device = selected;
         let load_seconds = load_started.elapsed().as_secs_f64();
         eprintln!("{} session ready in {load_seconds:.1}s", spec.name);
         let model_started = Instant::now();
-        let separated = dsp::separate(&mixture, args.overlap, spec.geometry, |s| {
-            model::infer(&mut session, spec.geometry, s)
-        })?;
+        let separated = dsp::separate(&mixture, args.overlap, spec.geometry, |s| runner.infer(s))?;
         let separation_seconds = model_started.elapsed().as_secs_f64();
         for (out, channel) in blended.iter_mut().zip(&separated) {
             for (o, v) in out.iter_mut().zip(channel) {
                 *o += weight * v;
             }
         }
-        let trace = session.end_profiling()?;
-        drop(session);
-        let events: serde_json::Value = serde_json::from_reader(std::fs::File::open(&trace)?)?;
-        let mut provider_us: BTreeMap<String, f64> = BTreeMap::new();
-        let mut provider_nodes: BTreeMap<String, u64> = BTreeMap::new();
-        for event in events.as_array().context("Invalid runtime trace")? {
-            if let Some(provider) = event.pointer("/args/provider").and_then(|v| v.as_str()) {
-                *provider_us.entry(provider.into()).or_default() +=
-                    event["dur"].as_f64().unwrap_or(0.0);
-                *provider_nodes.entry(provider.into()).or_default() += 1;
-            }
-        }
+        let model::Trace {
+            provider_us,
+            provider_nodes,
+        } = runner.finish()?;
         let gpu_nodes = provider_nodes
             .iter()
             .filter(|(p, _)| p.as_str() != "CPUExecutionProvider")
@@ -260,9 +259,6 @@ fn run() -> Result<()> {
             "{}: {separation_seconds:.1}s; executed provider events: {provider_nodes:?}; time share: {share:?}",
             spec.name
         );
-        if args.profile {
-            std::fs::copy(&trace, stage.path().join(format!("profile-{i}.json")))?;
-        }
         reports.push(serde_json::json!({"model":spec.name,"model_sha256":spec.sha,"weight":weight,
             "chunk":spec.geometry.chunk,"stft_hop":spec.geometry.hop,"provider_selected":selected.label(),
             "provider_node_events":provider_nodes,"provider_duration_us":provider_us,
@@ -313,7 +309,7 @@ fn run() -> Result<()> {
     std::fs::create_dir(&output)?;
     let profiles: Vec<String> = (0..models.len())
         .filter(|_| args.profile)
-        .map(|i| format!("profile-{i}.json"))
+        .map(|i| format!("ort{i}"))
         .collect();
     for file in ["vocals.wav", "instrumental.wav", "metadata.json"]
         .into_iter()

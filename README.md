@@ -1,7 +1,8 @@
 # YAVI — Yet Another Vocal Isolator
 
 **Rust製のローカル音源分離CLI。歌入りの音源からボーカルと伴奏を出力します。**
-Kim Vocal 2 (Mel-Band RoFormer) + ONNX Runtime。利用時にPython/PyTorchは不要です。
+Kim Vocal 2 (Mel-Band RoFormer)、または Kim 0.3 + BS-RoFormer Leap Xe 0.7 のアンサンブル + ONNX Runtime。
+利用時にPython/PyTorchは不要です。
 音源はアップロードしません。モデル取得後はオフラインで使えます。
 
 ## Build and run
@@ -28,6 +29,32 @@ cargo build --release --locked
 Pythonのインストール・起動はしません。wheelのSHA-256はバイナリに固定した値で検証し、出典を保存します。
 該当OS/アーキテクチャ/バックエンドの1.32.0パッケージがない場合は、手動導入を案内して停止します。
 ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--version` はランタイムなしで動きます。
+
+### 高精度アンサンブル（Leap Xe、ローカル変換）
+
+`models/leapxe/` があると既定（`--preset auto`）で Kim 0.3 + Leap Xe 0.7 の重み付き平均になります。
+MUSDB18-HQ 50曲の45秒区間でボーカルSDRが Kim単体 12.28 dB → 12.99 dB（[VALIDATION.md](VALIDATION.md)）。
+Leap Xe の重みには利用条件の記載がないため、YAVIはダウンロード・同梱・再配布をしません。
+自分の環境で一度だけ変換します（開発時のみPythonを使用。変換物は公開しないでください）。
+
+```sh
+# scripts/convert-leapxe.py 冒頭のURLから ckpt と yaml を DIR に取得してから
+pip install torch==2.15.0 bs-roformer==0.3.10 onnx onnxruntime==1.32.0 pyyaml einops
+python scripts/convert-leapxe.py DIR models/leapxe   # 約1分、ピーク約6GB。結果のSHA-256はバイナリに固定
+./target/release/yavi song.wav -o result             # --preset kim|leapxe|ensemble、--kim-weight 0.3
+```
+
+Leap Xe は約20秒区切り（短くすると精度が落ちるため）で、グラフを34個（前処理、16層×時間/帯域、後処理）に
+分けて順に実行します。各Transformerは固定バッチ（帯域6本、フレーム287個）ずつ処理するので、
+メモリは区切り長ではなくバッチで決まります。1本のグラフではCPUで約17GB使い、Core MLではMacが落ちました。
+Core MLでは同時に1つのグラフだけを読み込みます（読み込み済みのCore MLモデルは作業領域を保持するため）。
+
+| 2分58秒の曲（Apple Silicon、48GB） | 時間 | ピークメモリ（phys footprint） |
+|---|---:|---:|
+| アンサンブル CPU（`--threads 8`） | 15分26秒 | 5.9 GB |
+| アンサンブル Core ML 初回（34グラフをコンパイル） | 5分49秒 | 6.5 GB |
+| アンサンブル Core ML 2回目以降 | 4分47秒 | 4.2 GB |
+| （参考）上記のうちKimの区間処理 Core ML | 33〜39秒 | — |
 
 WAV、FLAC、MP3、OGG/Vorbis、AAC/M4A等をSymphoniaでデコードします。
 全てのコーデック・コンテナの組み合わせを検証したわけではありません。
@@ -66,7 +93,8 @@ Windows/DirectMLは、1.32.0のDirectML版wheelがPyPIにないため `download-
 [ONNX Runtime公式](https://onnxruntime.ai/docs/install/) のDirectML対応ランタイムを入れ、`--runtime` で指定してください。
 CPU版ライブラリを入れるだけではGPUは使えません。
 
-同じ推論セッションを全区間で再利用し、固定長8秒の入力を順次GPUへ渡します。
+Kimは同じ推論セッションを全区間で再利用し、固定長8秒の入力を順次GPUへ渡します。
+アンサンブルでは2つのモデルを順に実行し、44.1kHzで混ぜてから元のサンプルレートに戻します。
 重みを区間ごとに読み直しません。既定50%オーバーラップ、float32推論です。
 音声デコード、リサンプル、STFT/iSTFT、WAV出力はCPUのRust処理です。
 長い音源の全音声と結果はRAMに保持するため、長時間録音ではRAM使用量が増えます。
@@ -100,7 +128,7 @@ result/
   vocals.wav
   instrumental.wav
   metadata.json
-  profile.json       # --profile指定時のみ
+  ort0/ ort1/        # --profile指定時のみ（モデルごと、読み込んだグラフごとのトレース）
 ```
 
 - 32bit float WAV。非可逆圧縮や自動音量正規化はしません。
@@ -128,6 +156,13 @@ Model: [Kim Vocal 2 / KimberleyJSN](https://huggingface.co/KimberleyJSN/melbandr
 STFT/iSTFTはRustFFTで実装。モデル提供元のPythonドライバは実行しません。
 Python試作版に合わせ、追加のDC除去はせず、ゼロパディングと正規化Hann overlap-addを使用します。
 そのためONNX配布元の既定ドライバと完全に同じ音声処理ではありません。
+
+Model: [BS-RoFormer Leap Xe / unwa](https://huggingface.co/pcunwa/BS-Roformer-Leap)（vocals）
+
+- Checkpoint `Xe/bs_leap_xe_voc.ckpt` at revision `4e47d6662ae82eaa8b4ac4329fe66099a843b48e`, SHA-256 `b739c1d2d87a81cd3dd3844ed9ad0bd678708c7a0a761a03a1aaff9af79a096d`
+- 利用条件の記載なし。変換は各自の環境で行い、変換物を配布しないこと。学習データは公表されていません。
+- `scripts/convert-leapxe.py` の変換結果（`manifest.txt`）のSHA-256をバイナリに固定。同じ環境での再変換はバイト単位で一致しました。
+- 推論はMSST（Music-Source-Separation-Training）の既定に合わせ、DC成分を0にし、iSTFTの長さを区切り長にそろえます。
 
 ## Development
 
@@ -168,4 +203,5 @@ Application: MIT. Weights are separately downloaded, not committed to this repos
 - Kimberley Jensen: Kim Vocal 2 (MIT at pinned source revision)
 - lucidrains/BS-RoFormer: model architecture
 - audiojs/mel-roformer: GPU-oriented ONNX export and float16 weights (MIT)
+- unwa (pcunwa): BS-RoFormer Leap Xe weights (no license stated; not redistributed, converted locally)
 - ONNX Runtime, RustFFT, Symphonia and other crates retain their own licenses.
