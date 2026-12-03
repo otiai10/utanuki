@@ -5,6 +5,7 @@ Kim Vocal 2 (Mel-Band RoFormer)、または Kim 0.15 + BS-RoFormer Leap Xe 0.85 
 利用時にPython/PyTorchは不要です。
 音源はアップロードしません。モデル取得後はオフラインで使えます。
 旧名は YAVI（コマンド `yavi`）です。
+紹介ページ: https://otiai10.com/utanuki/ ・ ビルド済みバイナリ: [Releases](https://github.com/otiai10/utanuki/releases)
 
 Cargo workspace で、分離エンジンと画面側を分けています。
 
@@ -105,7 +106,7 @@ CPU版ライブラリを入れるだけではGPUは使えません。
 
 Kimは同じ推論セッションを全区間で再利用し、固定長8秒の入力を順次GPUへ渡します。
 アンサンブルでは2つのモデルを順に実行し、44.1kHzで混ぜてから元のサンプルレートに戻します。
-重みを区間ごとに読み直しません。既定50%オーバーラップ、float32推論です。
+重みを区間ごとに読み直しません。既定75%オーバーラップ（`--overlap 0.75`）、float32推論です。
 音声デコード、リサンプル、STFT/iSTFT、WAV出力はCPUのRust処理です。
 長い音源の全音声と結果はRAMに保持するため、長時間録音ではRAM使用量が増えます。
 
