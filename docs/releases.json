@@ -1,5 +1,19 @@
 [
   {
+    "version": "v0.4.0",
+    "date": "2026-12-04",
+    "notes": {
+      "ja": [
+        "コマンドを utanuki setup と utanuki 曲 の 2 つにまとめました。download-runtime・download-model・devices はなくなりました。準備は utanuki setup、状態の確認は utanuki setup --check、置き場所の変更は UTANUKI_HOME を使ってください",
+        "エラー・進み具合・ヘルプを日本語でも出すようにしました。LANG などが ja のとき、また日本語の Windows では何も設定しなくても日本語になります"
+      ],
+      "en": [
+        "The commands are now just utanuki setup and utanuki <song>. download-runtime, download-model and devices are gone: use utanuki setup to install, utanuki setup --check to see what is installed, and UTANUKI_HOME to change where",
+        "Errors, progress and help are also shown in Japanese: when LANG and the like say ja, and on a Japanese Windows without setting anything"
+      ]
+    }
+  },
+  {
     "version": "v0.3.0",
     "date": "2026-12-04",
     "notes": {
