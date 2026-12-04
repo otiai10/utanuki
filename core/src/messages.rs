@@ -98,7 +98,6 @@ pub(crate) enum Msg<'a> {
         total: &'a str,
     },
     // Models.
-    HowToGet(&'a Spec),
     OpenModel(&'a Spec, &'a Path),
     ModelMismatch(&'a Spec, &'a Path),
     ManifestMismatch(&'a Spec, &'a Path),
@@ -133,6 +132,16 @@ pub(crate) enum Msg<'a> {
     VerifyingRuntime,
     RuntimeChecksum,
     NoStandaloneLibrary,
+}
+
+/// The Japanese counterpart of [`Spec::how_to_get`], chosen by how the model is got: downloaded by
+/// `utanuki setup`, or converted locally.
+fn how_to_get_ja(spec: &Spec) -> &'static str {
+    if spec.url.is_some() {
+        "`utanuki setup` を実行してダウンロードしてください"
+    } else {
+        "scripts/convert-leapxe.py で手元で変換してください"
+    }
 }
 
 impl Msg<'_> {
@@ -269,21 +278,12 @@ impl Msg<'_> {
                 format!("{} に保存しました（合計 {total}）", output.display()),
                 format!("Saved {} ({total} total)", output.display()),
             ),
-            // The English hint is the model's own; the Japanese one follows how the model is got.
-            HowToGet(spec) => (
-                if spec.url.is_some() {
-                    "`utanuki setup` を実行してダウンロードしてください".into()
-                } else {
-                    "scripts/convert-leapxe.py で手元で変換してください".into()
-                },
-                spec.how_to_get.into(),
-            ),
             OpenModel(spec, p) => (
                 format!(
                     "{} のモデル {} を開けません。{}",
                     spec.name,
                     p.display(),
-                    HowToGet(spec).text(Lang::Ja)
+                    how_to_get_ja(spec)
                 ),
                 format!(
                     "Open {} model {}; {}",
@@ -297,7 +297,7 @@ impl Msg<'_> {
                     "{} のモデル {} の SHA-256 が、固定した ONNX グラフと一致しません。{}",
                     spec.name,
                     p.display(),
-                    HowToGet(spec).text(Lang::Ja)
+                    how_to_get_ja(spec)
                 ),
                 format!(
                     "{} SHA-256 mismatch for {}; expected the pinned ONNX graph; {}",
@@ -334,7 +334,7 @@ impl Msg<'_> {
                 format!(
                     "{} はダウンロードできません。{}",
                     spec.name,
-                    HowToGet(spec).text(Lang::Ja)
+                    how_to_get_ja(spec)
                 ),
                 format!("{} is not downloadable; {}", spec.name, spec.how_to_get),
             ),
@@ -520,8 +520,6 @@ mod tests {
                 output: p,
                 total: "42s",
             },
-            HowToGet(&KIM),
-            HowToGet(&LEAPXE),
             OpenModel(&KIM, p),
             OpenModel(&LEAPXE, p),
             ModelMismatch(&KIM, p),
@@ -557,6 +555,16 @@ mod tests {
             RuntimeChecksum,
             NoStandaloneLibrary,
         ]
+    }
+
+    #[test]
+    fn the_japanese_hint_says_how_each_model_is_got() {
+        // The Japanese hint is chosen by whether the model is downloadable; keep it in step with
+        // each model's English one.
+        for (spec, how) in [(&KIM, "utanuki setup"), (&LEAPXE, "convert-leapxe.py")] {
+            assert!(spec.how_to_get.contains(how));
+            assert!(how_to_get_ja(spec).contains(how));
+        }
     }
 
     #[test]
