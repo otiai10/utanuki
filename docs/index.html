@@ -118,6 +118,15 @@ ol.steps li { counter-increment: s; display: grid; grid-template-columns: 40px m
 ol.steps li::before { content: counter(s); font-family: var(--font-pixel); font-size: 1.2rem; width: 36px; height: 36px; display: grid; place-items: center; background: var(--teal-soft); color: var(--teal); border-radius: 6px; }
 pre { margin: .4em 0 0; background: var(--code-bg); color: var(--code-fg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: .88rem; line-height: 1.6; }
 
+/* releases: filled from the GitHub API by the script at the bottom; only the link remains if that fails */
+.releases { list-style: none; padding: 0; margin: 0 0 1em; display: grid; gap: 10px; }
+.releases:empty { display: none; }
+.release { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; min-width: 0; }
+.release .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.release .ver { font-family: var(--font-mono); font-weight: 700; }
+.release .date { font-family: var(--font-mono); font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.release ul { margin: .4em 0 0; padding-left: 1.2em; color: var(--muted); font-size: .95rem; }
+
 .credits { display: grid; gap: 10px; }
 .credit { display: grid; grid-template-columns: 200px minmax(0,1fr); gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .credit:last-child { border-bottom: 0; }
@@ -154,6 +163,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
       <a href="#accuracy">精度</a>
       <a href="#env">動作環境</a>
       <a href="#start">使い方</a>
+      <a href="#releases">リリース</a>
       <a href="#credits">ライセンス</a>
       <a href="https://github.com/otiai10/utanuki">GitHub</a>
     </nav>
@@ -241,6 +251,12 @@ cargo build --release --locked</code></pre></div></li>
 ./target/release/utanuki song.wav -o result</code></pre></div></li>
     </ol>
     <p class="caption">高精度のアンサンブルには、Leap Xe を手元で一度変換する手順が要ります（下のライセンスの項を参照）。変換がなければ Kim Vocal 2 だけで分離します。手順は <a href="https://github.com/otiai10/utanuki#readme">README</a> にあります。</p>
+  </section>
+
+  <section id="releases" aria-labelledby="rl">
+    <h2 id="rl">リリース</h2>
+    <ol class="releases" id="releaseList"></ol>
+    <p class="caption" style="margin-top:0"><a href="https://github.com/otiai10/utanuki/releases">すべてのリリースを GitHub で見る</a></p>
   </section>
 
   <section id="credits" aria-labelledby="cr">
@@ -352,6 +368,39 @@ cargo build --release --locked</code></pre></div></li>
     btn._t = setTimeout(() => { busy = false; btn.classList.remove('hop'); if (lastX !== null) follow(lastX, lastY); else show('front'); }, 1400);
   });
   resetIdle();
+})();
+</script>
+<script>
+// The latest releases, newest first: version (linked to its page), date, and the pull requests from
+// the generated notes ("* <title> by @<user> in <url>" under "## What's Changed"). Text only, never HTML.
+(function () {
+  const list = document.getElementById('releaseList');
+  const changes = body => {
+    const out = [];
+    let on = false;
+    for (const line of (body || '').split(/\r?\n/)) {
+      if (/^##\s/.test(line)) { on = /^##\s+What's Changed/.test(line); continue; }
+      if (on && line.startsWith('* ')) out.push(line.slice(2).split(' by @')[0].trim());
+    }
+    return out.filter(Boolean);
+  };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  fetch('https://api.github.com/repos/otiai10/utanuki/releases?per_page=5', { headers: { Accept: 'application/vnd.github+json' } })
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(releases => {
+      releases.filter(r => !r.draft && !r.prerelease).forEach((r, i) => {
+        const li = el('li', 'release'), head = el('div', 'head');
+        const a = el('a', 'ver', r.tag_name); a.href = r.html_url;
+        head.appendChild(a);
+        if (i === 0) head.appendChild(el('span', 'tag ok', '最新'));
+        if (r.published_at) head.appendChild(el('span', 'date', r.published_at.slice(0, 10)));
+        li.appendChild(head);
+        const items = changes(r.body);
+        if (items.length) { const ul = el('ul'); items.forEach(t => ul.appendChild(el('li', '', t))); li.appendChild(ul); }
+        list.appendChild(li);
+      });
+    })
+    .catch(() => {});
 })();
 </script>
 </body>
