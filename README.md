@@ -210,6 +210,8 @@ pnpm tauri dev            # 開発用に起動
 pnpm tauri build          # .app / .dmg（Windowsは .msi / .exe）を作成
 ```
 
+v0.5.0 からは、[リリース](https://github.com/otiai10/utanuki/releases/latest)に macOS（Apple Silicon）の .dmg と Windows のインストーラ（.exe）も並びます（署名なし。入れ方は[サイト](https://otiai10.com/utanuki/#desktop)）。
+
 リポジトリのルートからは `make desktop`（macOS では `pnpm tauri build --bundles app` で .app だけ）と `make dev`（`pnpm tauri dev`）でも同じことができます。
 
 ルートの `cargo build` / `cargo test` はアプリをビルドしません（workspace の `default-members` は core と command）。

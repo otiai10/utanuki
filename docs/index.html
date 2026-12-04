@@ -79,6 +79,7 @@ code { font-family: var(--font-mono); font-size: .9em; }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 6px; font-weight: 700; text-decoration: none; border: 2px solid var(--teal); }
 .btn.primary { background: var(--teal); color: var(--bg); }
 .btn.ghost { color: var(--teal); background: transparent; }
+.btn[hidden] { display: none; }
 .note { font-size: .88rem; color: var(--muted); margin-top: 1em; }
 .tanuki-wrap { justify-self: center; width: min(100%, 380px); }
 .tanuki { display: block; width: 100%; position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 12px; -webkit-tap-highlight-color: transparent; }
@@ -190,10 +191,12 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
       <h1>utanuki<a class="h1ver" id="heroVersion" hidden></a></h1>
       <p class="lead" data-i18n="hero.lead">歌入りの音源を、ボーカルと伴奏に分けます。<br>処理はすべて手元のマシンの GPU で行い、音源はどこにもアップロードしません。</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/otiai10/utanuki/releases/latest" data-i18n="hero.download">ダウンロード</a>
+        <a class="btn primary" id="desktopDownload" hidden data-i18n="hero.desktop">デスクトップ版をダウンロード</a>
+        <a class="btn primary" id="cliDownload" href="https://github.com/otiai10/utanuki/releases/latest" data-i18n="hero.download">コマンドライン版をダウンロード</a>
         <a class="btn ghost" href="#start" data-i18n="hero.build">ソースからビルド</a>
       </div>
       <p class="note" data-i18n="hero.note">macOS（Apple Silicon）、Linux（x86_64）、Windows（x86_64）向けのコマンドライン版です。モデルは初回に取得します。</p>
+      <p class="note" id="desktopNote" hidden data-i18n="hero.desktopNote">デスクトップ版は macOS（Apple Silicon）と Windows（x86_64）向けです。署名していないので、入れ方は<a href="#desktop">デスクトップ版</a>の項を見てください。</p>
     </div>
     <div class="tanuki-wrap">
       <button class="tanuki" type="button" id="tanuki" aria-label="うたぬきをつつく" data-i18n-attr="aria-label:tanuki.label"><img id="tanukiImg" src="mascot/front.png" alt="ヘッドホンをつけて頭に葉っぱをのせた、ドット絵のたぬき" data-i18n-attr="alt:tanuki.alt" width="560" height="520"></button>
@@ -249,6 +252,17 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
     </div>
     <p class="caption" data-i18n="env.c1">メモリの目安（実測）: 2 分 58 秒の曲をアンサンブルで処理したときのピークは、Core ML の 2 回目以降で約 4.2 GB、初回のコンパイル込みで約 8.1 GB、CPU で約 5.9 GB でした（Apple Silicon・メモリ 48 GB の機体で計測）。これより少ないメモリの機体では試していません。</p>
     <p class="caption" data-i18n="env.c2">ディスク: モデル約 464 MB。Mac で Core ML を使う場合は、初回のコンパイル結果をキャッシュとして約 3.6 GB 保存します。</p>
+  </section>
+
+  <!-- Shown by the script at the bottom once a release in releases.json has the desktop app. -->
+  <section id="desktop" aria-labelledby="dk" hidden>
+    <h2 id="dk" data-i18n="dk.h">デスクトップ版</h2>
+    <p data-i18n="dk.p">ターミナルを使わずに、曲をウィンドウにドロップするだけで分けられます。準備（ランタイムとモデルの取得）もアプリの画面で行います。macOS（Apple Silicon）と Windows（x86_64）向けです。</p>
+    <ol class="steps">
+      <li><div><h3 data-i18n="dk.1h">Mac</h3><p data-i18n="dk.1p">.dmg を開き、utanuki を「アプリケーション」フォルダに入れます。署名していないので、開くときに「壊れている」「開発元を確認できない」と止められたら、ターミナルで次を実行してから開き直します。</p>
+<pre><code>xattr -cr /Applications/utanuki.app</code></pre></div></li>
+      <li><div><h3 data-i18n="dk.2h">Windows</h3><p data-i18n="dk.2p">インストーラ（.exe）を実行します。署名していないので、「Windows によって PC が保護されました」と出たら、「詳細情報」を押してから「実行」を選びます。</p></div></li>
+    </ol>
   </section>
 
   <section id="start" aria-labelledby="st">
@@ -391,9 +405,11 @@ make install</code></pre></div></li>
  "nav.releases": "Releases",
  "nav.credits": "License",
  "hero.lead": "Splits a song into vocals and accompaniment.\nEverything runs on the GPU of your own machine, and your audio is never uploaded anywhere.",
- "hero.download": "Download",
+ "hero.desktop": "Download the desktop app",
+ "hero.download": "Download the command-line tool",
  "hero.build": "Build from source",
  "hero.note": "A command-line tool for macOS (Apple Silicon), Linux (x86_64) and Windows (x86_64). The model is downloaded the first time you set up.",
+ "hero.desktopNote": "The desktop app is for macOS (Apple Silicon) and Windows (x86_64). It is not signed, so see [the desktop app](#desktop) section to install it.",
  "why.h": "Features",
  "why.1h": "Fully local",
  "why.1p": "Your audio never leaves your machine. Once the model is downloaded, it works offline.",
@@ -432,6 +448,12 @@ make install</code></pre></div></li>
  "st.3h": "Separate",
  "st.3p": "`vocals.wav` and `instrumental.wav` are written to `result/`. It works from any folder.",
  "st.c": "The high-accuracy ensemble needs a one-time conversion of Leap Xe on your own machine (see the license section below). Without it, only Kim Vocal 2 is used. The steps are in the [README](https://github.com/otiai10/utanuki#readme) (in Japanese).",
+ "dk.h": "Desktop app",
+ "dk.p": "Separate a song by dropping it on the window, without a terminal. Setup (getting the runtime and the model) happens in the app too. For macOS (Apple Silicon) and Windows (x86_64).",
+ "dk.1h": "Mac",
+ "dk.1p": "Open the .dmg and put utanuki in the Applications folder. It is not signed, so if macOS says it is damaged or the developer cannot be verified, run this in Terminal and open it again.",
+ "dk.2h": "Windows",
+ "dk.2p": "Run the installer (.exe). It is not signed, so if \"Windows protected your PC\" appears, click \"More info\" and then \"Run anyway\".",
  "rel.h": "Releases",
  "rel.all": "See all releases on GitHub",
  "cr.h": "Models and licenses",
@@ -545,11 +567,25 @@ make install</code></pre></div></li>
     });
   };
   document.addEventListener('langchange', render);
+  // The desktop download, from the newest release that has the app (releases.json "desktop": true):
+  // the .dmg on a Mac, the installer on Windows, the release page otherwise. Nothing before that.
+  // The file names follow .github/workflows/release.yml (job desktop, step Package); change both together.
+  const showDesktop = (r) => {
+    if (!r) return;
+    const v = encodeURIComponent(r.version);
+    const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase();
+    const file = p.startsWith('mac') ? 'aarch64-apple-darwin.dmg' : p.startsWith('win') ? 'x86_64-pc-windows-msvc-setup.exe' : null;
+    const a = document.getElementById('desktopDownload');
+    a.href = 'https://github.com/otiai10/utanuki/releases/' + (file ? 'download/' + v + '/utanuki-desktop-' + v + '-' + file : 'tag/' + v);
+    ['desktopDownload', 'desktopNote', 'desktop'].forEach(id => { document.getElementById(id).hidden = false; });
+    document.getElementById('cliDownload').className = 'btn ghost';
+  };
   fetch('releases.json')
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(data => {
       releases = data;
       render();
+      showDesktop(releases.find(r => r.desktop));
       const v = document.getElementById('heroVersion');
       if (releases[0] && releases[0].version) {
         v.textContent = releases[0].version;

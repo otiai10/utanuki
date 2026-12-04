@@ -1,15 +1,39 @@
 name: Release
-# Push a tag like v0.2.0 (matching the workspace version) to build the CLI on each OS
-# and publish the archives as a GitHub Release. Models and ONNX Runtime are not bundled:
-# `utanuki setup` fetches and verifies them.
-# Before tagging, add the release's notes (ja and en) to docs/releases.json; the site lists them.
+# Push a tag like v0.2.0 (matching the workspace version) to build the CLI on each OS and the
+# desktop app for macOS and Windows, and publish them as a GitHub Release. Models and ONNX Runtime
+# are not bundled: `utanuki setup` (or the app's setup screen) fetches and verifies them.
+# Before tagging, add the release's notes (ja and en) to docs/releases.json, with "desktop": true
+# when the release has the app; the site lists the notes and links its download button to the app.
 on:
   push:
     tags: ["v*"]
+  # A pull request that changes this file builds everything as a rehearsal; nothing is published.
+  pull_request:
+    paths: [".github/workflows/release.yml"]
 permissions:
   contents: read
+# A newer push to the same pull request replaces its rehearsal; tag runs are never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The name every asset carries, checked once before the slow builds: on a tag, the tag must
+  # match the workspace version.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.name.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: name
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+          fi
+          echo "release=v$version" >> "$GITHUB_OUTPUT"
   build:
+    needs: meta
     strategy:
       matrix:
         include:
@@ -26,17 +50,12 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Tag matches the workspace version
-        shell: bash
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
       - run: cargo test --locked
       - run: cargo build --release --locked
       - name: Package
         shell: bash
         run: |
-          name="utanuki-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="utanuki-${{ needs.meta.outputs.release }}-${{ matrix.target }}"
           mkdir "$name"
           cp README.md LICENSE "$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then
@@ -53,8 +72,54 @@ jobs:
           name: ${{ matrix.target }}
           path: ${{ env.ASSET }}
           if-no-files-found: error
+          retention-days: 1
+  desktop:
+    needs: meta
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundle: dmg
+            built: target/release/bundle/dmg/*.dmg
+            suffix: .dmg
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            built: target/release/bundle/nsis/*-setup.exe
+            suffix: -setup.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: pnpm
+        run: npm install -g pnpm@12.25.1
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --bundles ${{ matrix.bundle }}
+      - name: Package
+        shell: bash
+        run: |
+          # docs/index.html (showDesktop) links to these names; change both together.
+          asset="utanuki-desktop-${{ needs.meta.outputs.release }}-${{ matrix.target }}${{ matrix.suffix }}"
+          cp ${{ matrix.built }} "$asset"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 1
   publish:
-    needs: build
+    if: github.ref_type == 'tag'
+    needs: [build, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
