@@ -21,22 +21,44 @@ pub enum Lang {
     En,
 }
 
+/// The language Windows shows its interface in, for this user.
+#[cfg(windows)]
+fn os_ui_language() -> Option<u16> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    // SAFETY: takes no arguments and only reads the user's setting.
+    Some(unsafe { GetUserDefaultUILanguage() })
+}
+
+/// Other systems say their language through the locale variables only.
+#[cfg(not(windows))]
+fn os_ui_language() -> Option<u16> {
+    None
+}
+
 impl Lang {
     /// The language of the locale in the environment: the first non-empty of `LC_ALL`,
     /// `LC_MESSAGES` and `LANG` (the POSIX order), Japanese when it starts with `ja`, otherwise
-    /// English (including `C`, `POSIX` and nothing set).
+    /// English (including `C` and `POSIX`). When none is set, as is usual on Windows, the
+    /// language Windows shows its own interface in decides; elsewhere it is English.
     pub fn from_env() -> Self {
-        Self::from_vars(|name| std::env::var(name).ok())
+        Self::from_vars(|name| std::env::var(name).ok(), os_ui_language)
     }
 
-    fn from_vars(var: impl Fn(&str) -> Option<String>) -> Self {
+    /// `os` gives the operating system's UI language as a Windows language ID, if it has one.
+    fn from_vars(var: impl Fn(&str) -> Option<String>, os: impl FnOnce() -> Option<u16>) -> Self {
         match ["LC_ALL", "LC_MESSAGES", "LANG"]
             .into_iter()
             .filter_map(var)
             .find(|v| !v.is_empty())
         {
             Some(v) if v.starts_with("ja") => Self::Ja,
-            _ => Self::En,
+            Some(_) => Self::En,
+            // The low 10 bits of a language ID are the primary language; 0x11 is Japanese.
+            None if os().is_some_and(|id| id & 0x3ff == 0x11) => Self::Ja,
+            None => Self::En,
         }
     }
 
@@ -536,15 +558,43 @@ mod tests {
     use super::*;
     use crate::model::{KIM, LEAPXE};
 
-    #[test]
-    fn the_locale_comes_from_lc_all_then_lc_messages_then_lang() {
-        let lang = |vars: &[(&str, &str)]| {
-            Lang::from_vars(|name| {
+    /// The language for these locale variables and this OS UI language (a Windows language ID).
+    fn lang_with(vars: &[(&str, &str)], os: Option<u16>) -> Lang {
+        Lang::from_vars(
+            |name| {
                 vars.iter()
                     .find(|(n, _)| *n == name)
                     .map(|(_, v)| v.to_string())
-            })
-        };
+            },
+            || os,
+        )
+    }
+
+    #[test]
+    fn without_locale_variables_the_os_ui_language_decides() {
+        const JA_JP: u16 = 0x0411;
+        const EN_US: u16 = 0x0409;
+        assert_eq!(lang_with(&[], Some(JA_JP)), Lang::Ja);
+        assert_eq!(
+            lang_with(&[("LC_ALL", ""), ("LANG", "")], Some(JA_JP)),
+            Lang::Ja
+        );
+        assert_eq!(lang_with(&[], Some(EN_US)), Lang::En);
+        assert_eq!(lang_with(&[], None), Lang::En);
+    }
+
+    #[test]
+    fn locale_variables_win_over_the_os_without_asking_it() {
+        let lang = Lang::from_vars(
+            |name| (name == "LANG").then(|| "en_US.UTF-8".to_string()),
+            || unreachable!("the OS was asked although LANG is set"),
+        );
+        assert_eq!(lang, Lang::En);
+    }
+
+    #[test]
+    fn the_locale_comes_from_lc_all_then_lc_messages_then_lang() {
+        let lang = |vars: &[(&str, &str)]| lang_with(vars, None);
         assert_eq!(lang(&[]), Lang::En);
         assert_eq!(lang(&[("LANG", "ja_JP.UTF-8")]), Lang::Ja);
         assert_eq!(lang(&[("LANG", "en_US.UTF-8")]), Lang::En);

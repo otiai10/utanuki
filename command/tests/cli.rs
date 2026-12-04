@@ -239,12 +239,18 @@ fn help_follows_a_japanese_locale() {
     }
 }
 #[test]
-fn help_is_english_otherwise_with_the_same_groups() {
-    for vars in [&[("LANG", "en_US.UTF-8")][..], &[]] {
-        let help = help_with(vars, &["--help"]);
-        in_order(&help, &EN_HEADINGS);
-        assert!(!help.contains("使い方"), "{vars:?}:\n{help}");
-    }
+fn help_is_english_in_an_english_locale_with_the_same_groups() {
+    let help = help_with(&[("LANG", "en_US.UTF-8")], &["--help"]);
+    in_order(&help, &EN_HEADINGS);
+    assert!(!help.contains("使い方"), "{help}");
+}
+/// With no locale variables at all, Windows follows its own UI language instead.
+#[cfg(not(windows))]
+#[test]
+fn help_is_english_without_locale_variables() {
+    let help = help_with(&[], &["--help"]);
+    in_order(&help, &EN_HEADINGS);
+    assert!(!help.contains("使い方"), "{help}");
 }
 #[test]
 fn help_language_follows_lc_all_then_lc_messages() {
