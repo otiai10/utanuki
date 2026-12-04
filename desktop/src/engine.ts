@@ -1,5 +1,6 @@
 // The Rust side (src-tauri/src/main.rs): commands and the events they stream.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Lang } from "./i18n";
 import type { Settings } from "./settings";
 
 export type EngineEvent =
@@ -44,21 +45,24 @@ function channel(onEvent: (e: EngineEvent) => void) {
   return ch;
 }
 
-export const status = () => invoke<Status>("status");
+// Commands that can fail with an engine message take the window's language: the engine writes
+// its errors and status lines in it.
 
-export const setup = (backend: string, onEvent: (e: EngineEvent) => void) =>
-  invoke<{ needsRestart: boolean }>("setup", { backend, onEvent: channel(onEvent) });
+export const status = (lang: Lang) => invoke<Status>("status", { lang });
 
-export const separate = (input: string, settings: Settings, outputDir: string, onEvent: (e: EngineEvent) => void) =>
-  invoke<Separated>("separate", { input, settings, outputDir, onEvent: channel(onEvent) });
+export const setup = (backend: string, lang: Lang, onEvent: (e: EngineEvent) => void) =>
+  invoke<{ needsRestart: boolean }>("setup", { backend, lang, onEvent: channel(onEvent) });
+
+export const separate = (input: string, settings: Settings, outputDir: string, lang: Lang, onEvent: (e: EngineEvent) => void) =>
+  invoke<Separated>("separate", { input, settings, outputDir, lang, onEvent: channel(onEvent) });
 
 /** A finished run in the output folder. */
 export type PastRun = { output: string; name: string; seconds: number };
 
 export const defaultOutputDir = () => invoke<string>("default_output_dir");
 export const history = (dir: string) => invoke<PastRun[]>("history", { dir });
-export const openRun = (output: string) => invoke<Separated>("open_run", { output });
+export const openRun = (output: string, lang: Lang) => invoke<Separated>("open_run", { output, lang });
 
-export const probe = (input: string) => invoke<Track>("probe", { input });
+export const probe = (input: string, lang: Lang) => invoke<Track>("probe", { input, lang });
 
 export const restart = () => invoke("restart");

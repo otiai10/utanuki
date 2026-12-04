@@ -14,7 +14,7 @@ use std::{
 };
 use tauri::{Manager, State, ipc::Channel};
 use utanuki_core::{
-    Preset, Reporter,
+    Lang, Preset, Reporter,
     model::{self, CoreMlUnits, Device},
     paths, runtime,
 };
@@ -177,12 +177,12 @@ async fn on_thread<T: Send + 'static>(
 
 /// Where the app keeps its models. Unlike the command line, never the working directory's
 /// `models/`: an app's working directory is arbitrary.
-fn kim_model() -> anyhow::Result<PathBuf> {
-    Ok(paths::models_dir()?.join("kim-vocal-2.onnx"))
+fn kim_model(lang: Lang) -> anyhow::Result<PathBuf> {
+    Ok(paths::models_dir(lang)?.join("kim-vocal-2.onnx"))
 }
 
-fn leapxe_model() -> anyhow::Result<PathBuf> {
-    Ok(paths::models_dir()?.join("leapxe"))
+fn leapxe_model(lang: Lang) -> anyhow::Result<PathBuf> {
+    Ok(paths::models_dir(lang)?.join("leapxe"))
 }
 
 #[derive(Serialize)]
@@ -216,18 +216,20 @@ fn dir_bytes(dir: &Path) -> u64 {
         .sum()
 }
 
+// Commands that can fail with an engine message take the window's language, `lang`.
+
 #[tauri::command]
-fn status() -> Result<Status, String> {
+fn status(lang: Lang) -> Result<Status, String> {
     let status = || -> anyhow::Result<Status> {
-        let runtime_dir = paths::runtime_dir()?;
+        let runtime_dir = paths::runtime_dir(lang)?;
         let provenance: Option<serde_json::Value> =
             std::fs::read(runtime_dir.join("provenance.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok());
-        let kim = kim_model()?;
-        let leapxe = leapxe_model()?;
+        let kim = kim_model(lang)?;
+        let leapxe = leapxe_model(lang)?;
         Ok(Status {
-            data_dir: paths::data_dir()?,
+            data_dir: paths::data_dir(lang)?,
             runtime: runtime::installed(&runtime_dir).map(|(_, backend)| backend),
             runtime_version: provenance.and_then(|p| p["version"].as_str().map(String::from)),
             kim: kim.is_file(),
@@ -251,6 +253,7 @@ struct SetupDone {
 #[tauri::command]
 async fn setup(
     backend: String,
+    lang: Lang,
     app: State<'_, App>,
     on_event: Channel<Event>,
 ) -> Result<SetupDone, String> {
@@ -261,8 +264,8 @@ async fn setup(
     };
     let downloaded = on_thread(move || {
         let window = Window::new(on_event);
-        let (_, downloaded) = runtime::ensure(&backend, &paths::runtime_dir()?, &window)?;
-        model::download(&model::KIM, &kim_model()?, &window)?;
+        let (_, downloaded) = runtime::ensure(&backend, &paths::runtime_dir(lang)?, lang, &window)?;
+        model::download(&model::KIM, &kim_model(lang)?, lang, &window)?;
         Ok(downloaded)
     })
     .await?;
@@ -310,9 +313,9 @@ struct Track {
 }
 
 #[tauri::command]
-async fn probe(input: PathBuf) -> Result<Track, String> {
+async fn probe(input: PathBuf, lang: Lang) -> Result<Track, String> {
     on_thread(move || {
-        let audio = utanuki_core::audio::read(&input)?;
+        let audio = utanuki_core::audio::read(&input, lang)?;
         Ok(Track {
             seconds: audio.channels[0].len() as f64 / audio.rate as f64,
             rate: audio.rate,
@@ -323,8 +326,8 @@ async fn probe(input: PathBuf) -> Result<Track, String> {
 }
 
 /// The loudest sample in each of `slices` equal slices of the file, across channels.
-fn peaks(path: &Path, slices: usize) -> anyhow::Result<Vec<f32>> {
-    let audio = utanuki_core::audio::read(path)?;
+fn peaks(path: &Path, slices: usize, lang: Lang) -> anyhow::Result<Vec<f32>> {
+    let audio = utanuki_core::audio::read(path, lang)?;
     let len = audio.channels[0].len();
     Ok((0..slices)
         .map(|i| {
@@ -392,11 +395,11 @@ fn read_metadata(output: &Path) -> anyhow::Result<serde_json::Value> {
 }
 
 /// A finished run, as the done step shows it.
-fn load_run(output: &Path) -> anyhow::Result<Separated> {
+fn load_run(output: &Path, lang: Lang) -> anyhow::Result<Separated> {
     let metadata = read_metadata(output)?;
     Ok(Separated {
-        vocals_peaks: peaks(&output.join("vocals.wav"), 480)?,
-        instrumental_peaks: peaks(&output.join("instrumental.wav"), 480)?,
+        vocals_peaks: peaks(&output.join("vocals.wav"), 480, lang)?,
+        instrumental_peaks: peaks(&output.join("instrumental.wav"), 480, lang)?,
         vocals: output.join("vocals.wav"),
         instrumental: output.join("instrumental.wav"),
         output: output.to_path_buf(),
@@ -475,9 +478,13 @@ fn history(dir: PathBuf, handle: tauri::AppHandle) -> Result<Vec<PastRun>, Strin
 }
 
 #[tauri::command]
-async fn open_run(output: PathBuf, handle: tauri::AppHandle) -> Result<Separated, String> {
+async fn open_run(
+    output: PathBuf,
+    lang: Lang,
+    handle: tauri::AppHandle,
+) -> Result<Separated, String> {
     allow_playback(&handle, &output)?;
-    on_thread(move || load_run(&output)).await
+    on_thread(move || load_run(&output, lang)).await
 }
 
 #[tauri::command]
@@ -485,6 +492,7 @@ async fn separate(
     input: PathBuf,
     settings: Settings,
     output_dir: PathBuf,
+    lang: Lang,
     handle: tauri::AppHandle,
     app: State<'_, App>,
     on_event: Channel<Event>,
@@ -498,8 +506,8 @@ async fn separate(
     let result = on_thread(move || {
         let opts = utanuki_core::Options {
             preset: settings.preset,
-            kim_model: kim_model()?,
-            leapxe_model: leapxe_model()?,
+            kim_model: kim_model(lang)?,
+            leapxe_model: leapxe_model(lang)?,
             kim_weight: settings.kim_weight,
             runtime: None,
             device: settings.device,
@@ -511,6 +519,7 @@ async fn separate(
             coreml_units: settings.coreml_units,
             coreml_dir: None,
             coreml_cache: true,
+            lang,
         };
         utanuki_core::separate(&input, &target, &opts, &Window::new(on_event))?;
         // Remember which song this was, for the history.
@@ -520,7 +529,7 @@ async fn separate(
             target.join("metadata.json"),
             serde_json::to_vec_pretty(&metadata)?,
         )?;
-        load_run(&target)
+        load_run(&target, lang)
     })
     .await?;
     allow_playback(&handle, &output)?;
