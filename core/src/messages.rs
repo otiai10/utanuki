@@ -138,7 +138,7 @@ pub(crate) enum Msg<'a> {
 /// `utanuki setup`, or converted locally.
 fn how_to_get_ja(spec: &Spec) -> &'static str {
     if spec.url.is_some() {
-        "`utanuki setup` を実行してダウンロードしてください"
+        "`utanuki setup` を実行してダウンロードしてください（別の場所を使うなら、UTANUKI_HOME を設定するか --model を渡してください）"
     } else {
         "scripts/convert-leapxe.py で手元で変換してください"
     }
@@ -561,9 +561,18 @@ mod tests {
     fn the_japanese_hint_says_how_each_model_is_got() {
         // The Japanese hint is chosen by whether the model is downloadable; keep it in step with
         // each model's English one.
-        for (spec, how) in [(&KIM, "utanuki setup"), (&LEAPXE, "convert-leapxe.py")] {
-            assert!(spec.how_to_get.contains(how));
-            assert!(how_to_get_ja(spec).contains(how));
+        for (spec, words) in [
+            (&KIM, &["utanuki setup", "UTANUKI_HOME", "--model"][..]),
+            (&LEAPXE, &["convert-leapxe.py"][..]),
+        ] {
+            for word in words {
+                assert!(spec.how_to_get.contains(word), "{}", spec.how_to_get);
+                assert!(
+                    how_to_get_ja(spec).contains(word),
+                    "{}",
+                    how_to_get_ja(spec)
+                );
+            }
         }
     }
 
