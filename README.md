@@ -25,7 +25,7 @@ cargo build --release --locked
 ./target/release/utanuki song.wav -o result
 ```
 
-`make install`（中身は `cargo install --path command --locked`）で `utanuki` をPATHに配置できます。`make` だけで、ほかの手順（`build`・`test`・`lint`・`uninstall`・`desktop`・`desktop-dev`）の一覧が出ます。
+`make install`（中身は `cargo install --path command --locked`）で `utanuki` をPATHに配置できます。`make` だけで、ほかの手順（`build`・`test`・`lint`・`uninstall`・`desktop`・`dev`）の一覧が出ます。
 
 `utanuki setup` は ONNX Runtime とモデル（約464MB）を、ホームディレクトリの `~/.utanuki/` に取得します（Windowsは `%USERPROFILE%\.utanuki\`）。
 一度済ませれば、どのディレクトリからでも `utanuki song.wav` で動きます。再実行しても、取得済みなら検証だけして終わります。
@@ -210,7 +210,7 @@ pnpm tauri dev            # 開発用に起動
 pnpm tauri build          # .app / .dmg（Windowsは .msi / .exe）を作成
 ```
 
-リポジトリのルートからは `make desktop`（macOS では `pnpm tauri build --bundles app` で .app だけ）と `make desktop-dev`（`pnpm tauri dev`）でも同じことができます。
+リポジトリのルートからは `make desktop`（macOS では `pnpm tauri build --bundles app` で .app だけ）と `make dev`（`pnpm tauri dev`）でも同じことができます。
 
 ルートの `cargo build` / `cargo test` はアプリをビルドしません（workspace の `default-members` は core と command）。
 文言は `desktop/src/i18n/` の辞書にあり、日本語の辞書にあるキーが英語にないと型チェックで失敗します。

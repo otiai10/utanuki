@@ -1,6 +1,6 @@
 # Shortcuts for the usual cargo commands; the checks match CI (.github/workflows/ci.yml).
 .DEFAULT_GOAL := help
-.PHONY: help install uninstall build test lint desktop desktop-dev
+.PHONY: help install uninstall build test lint desktop dev
 
 help: ## Show the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 12
@@ -28,5 +28,5 @@ DESKTOP_BUNDLES := $(if $(filter Darwin,$(shell uname -s)),--bundles app,)
 desktop: ## Build the desktop app into target/release/bundle (.app on macOS, .msi and .exe on Windows)
 	cd desktop && pnpm install --frozen-lockfile && pnpm tauri build $(DESKTOP_BUNDLES)
 
-desktop-dev: ## Run the desktop app in development mode
+dev: ## Run the desktop app in development mode (pnpm tauri dev)
 	cd desktop && pnpm install --frozen-lockfile && pnpm tauri dev
