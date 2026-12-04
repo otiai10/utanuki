@@ -161,6 +161,11 @@ fn found(exists: bool, lang: Lang) -> &'static str {
     }
 }
 
+/// `text` in parentheses after a path: full-width in Japanese.
+fn note(text: &str, lang: Lang) -> String {
+    lang.pick(format!("（{text}）"), format!(" ({text})"))
+}
+
 /// `utanuki setup --check`: report the state of this machine without downloading anything.
 fn check_setup(
     explicit_runtime: &Option<PathBuf>,
@@ -176,11 +181,17 @@ fn check_setup(
     let runtime = find_runtime(explicit_runtime, lang);
     match &runtime {
         Some((path, source)) => println!(
-            "{} {} ({}; {})",
+            "{} {}{}",
             lang.pick("ランタイム:", "Runtime:"),
             path.display(),
-            source,
-            found(path.is_file(), lang)
+            note(
+                &format!(
+                    "{source}{}{}",
+                    lang.pick("、", "; "),
+                    found(path.is_file(), lang)
+                ),
+                lang
+            )
         ),
         None => println!(
             "{}",
@@ -194,17 +205,17 @@ fn check_setup(
         .clone()
         .unwrap_or_else(|| paths::model("kim-vocal-2.onnx"));
     println!(
-        "{} {} ({})",
+        "{} {}{}",
         lang.pick("モデル、Kim Vocal 2:", "Model, Kim Vocal 2:"),
         kim.display(),
-        found(kim.is_file(), lang)
+        note(found(kim.is_file(), lang), lang)
     );
     let leapxe = leapxe.clone().unwrap_or_else(|| paths::model("leapxe"));
     println!(
-        "{} {} ({})",
+        "{} {}{}",
         lang.pick("モデル、Leap Xe（任意）:", "Model, Leap Xe (optional):"),
         leapxe.display(),
-        found(leapxe.is_dir(), lang)
+        note(found(leapxe.is_dir(), lang), lang)
     );
     match runtime {
         Some((path, _)) if path.is_file() => {
