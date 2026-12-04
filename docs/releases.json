@@ -1,5 +1,21 @@
 [
   {
+    "version": "v0.3.0",
+    "date": "2026-12-04",
+    "notes": {
+      "ja": [
+        "utanuki setup で、ランタイムとモデルを一度入れればどのフォルダからでも使えるようにしました（ORT_DYLIB_PATH の設定は要らなくなりました）",
+        "ランタイムとモデルの置き場所を、どの OS でもホームの .utanuki にまとめました。これまでの ORT_DYLIB_PATH と、作業フォルダの models/ もそのまま使えます",
+        "検証に失敗した Kim のモデルを、止まらずにダウンロードし直すようにしました"
+      ],
+      "en": [
+        "utanuki setup installs the runtime and models once, so utanuki works from any folder (ORT_DYLIB_PATH is no longer needed)",
+        "The runtime and models now live in .utanuki in your home folder on every OS. ORT_DYLIB_PATH and a models/ folder in the working directory still work",
+        "A Kim model that fails verification is now downloaded again instead of stopping"
+      ]
+    }
+  },
+  {
     "version": "v0.2.0",
     "date": "2026-12-03",
     "notes": {

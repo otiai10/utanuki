@@ -4917,7 +4917,7 @@ dependencies = [
 
 [[package]]
 name = "utanuki"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4928,7 +4928,7 @@ dependencies = [
 
 [[package]]
 name = "utanuki-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4946,7 +4946,7 @@ dependencies = [
 
 [[package]]
 name = "utanuki-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
