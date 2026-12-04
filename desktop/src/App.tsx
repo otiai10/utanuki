@@ -326,7 +326,7 @@ export default function App() {
         {job.kind === "running" ? (
           <RunningView progress={job.progress} ensemble={ensemble} />
         ) : job.kind === "done" ? (
-          <DoneView key={job.result.output} result={job.result} onAgain={() => { setJob({ kind: "idle" }); setSong(null); }} />
+          <DoneView result={job.result} onAgain={() => { setJob({ kind: "idle" }); setSong(null); }} />
         ) : (
           <ChooseView
             song={song}
@@ -651,8 +651,8 @@ function DoneView({ result, onAgain }: { result: Separated; onAgain: () => void 
   const preset = result.preset === "ensemble" ? t.ensemble : t.kimOnly;
   return (
     <section className="stack">
-      <Stem name={t.vocals} file="vocals.wav" path={result.vocals} peaks={result.vocalsPeaks} color="--vocal" />
-      <Stem name={t.instrumental} file="instrumental.wav" path={result.instrumental} peaks={result.instrumentalPeaks} color="--inst" />
+      <Stem key={result.vocals} name={t.vocals} file="vocals.wav" path={result.vocals} peaks={result.vocalsPeaks} color="--vocal" />
+      <Stem key={result.instrumental} name={t.instrumental} file="instrumental.wav" path={result.instrumental} peaks={result.instrumentalPeaks} color="--inst" />
       <div className="facts">
         <Fact k={t.timeTaken} v={duration(result.seconds * 1000)} />
         <Fact k={t.presetUsed} v={preset} />
@@ -697,7 +697,7 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
       const g = c.getContext("2d");
       if (!g) return;
       g.scale(dpr, dpr);
-      const css = getComputedStyle(document.documentElement);
+      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(props.color).trim() || "#888";
       const loud = Math.max(...props.peaks, 1e-6);
       const bars = Math.floor(w / 2);
       for (let x = 0; x < bars; x++) {
@@ -705,7 +705,6 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
         const a = Math.max(0.5, (p / loud) * (h / 2));
         // Played part solid, the rest lighter.
         g.globalAlpha = x / bars < at ? 1 : 0.4;
-        g.fillStyle = css.getPropertyValue(props.color).trim() || "#888";
         g.fillRect(x * 2, h / 2 - a, 1.4, a * 2);
       }
     };
@@ -725,6 +724,7 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
     const box = e.currentTarget.getBoundingClientRect();
     seek(((e.clientX - box.left) / box.width) * length);
   };
+  const endDrag = () => (dragging.current = false);
   const toggle = () => {
     const a = audio.current;
     if (!a) return;
@@ -756,8 +756,8 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
           seekTo(e);
         }}
         onPointerMove={(e) => dragging.current && seekTo(e)}
-        onPointerUp={() => (dragging.current = false)}
-        onPointerCancel={() => (dragging.current = false)}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         onKeyDown={(e) => {
           const to = { ArrowLeft: time - SEEK_STEP, ArrowRight: time + SEEK_STEP, Home: 0, End: length }[e.key];
           if (to === undefined) return;
