@@ -2,6 +2,7 @@ name: Release
 # Push a tag like v0.2.0 (matching the workspace version) to build the CLI on each OS
 # and publish the archives as a GitHub Release. Models and ONNX Runtime are not bundled:
 # `utanuki download-runtime` and `utanuki download-model` fetch and verify them.
+# Before tagging, add the release's notes (ja and en) to docs/releases.json; the site lists them.
 on:
   push:
     tags: ["v*"]

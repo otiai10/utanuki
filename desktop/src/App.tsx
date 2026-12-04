@@ -1,6 +1,7 @@
 // The window follows the agreed mock (desktop/design/mock.html): history and a settings link on
 // the left, the steps 1 choose → 2 separating → 3 done on the right, a tanuki in the corner.
 import { useEffect, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -132,6 +133,7 @@ export default function App() {
   const [needsRestart, setNeedsRestart] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [, tick] = useState(0);
+  const [version, setVersion] = useState<string | null>(null);
 
   const refresh = () =>
     engine
@@ -140,6 +142,8 @@ export default function App() {
       .catch((e) => setFatal(String(e)));
   useEffect(() => {
     refresh();
+    // Shown at the bottom of the sidebar and in About; nothing is shown if it can't be read.
+    getVersion().then(setVersion, () => {});
   }, []);
   useEffect(() => save(settings), [settings]);
   // Without a saved choice, runs go to the default folder (utanuki in the Music folder).
@@ -311,6 +315,7 @@ export default function App() {
         busy={running}
         onSetup={() => setView("setup")}
         onClose={() => setView("steps")}
+        version={version}
       />
     );
   } else {
@@ -362,40 +367,44 @@ export default function App() {
             <span aria-hidden="true">＋</span> {t.newRun}
           </button>
         )}
-        <h3>{t.history}</h3>
-        {song && (job.kind === "idle" || job.kind === "running") && (
-          <div className="run current">
-            <div className="t">{basename(song.path)}</div>
-            <div className="s">{currentState}</div>
-          </div>
-        )}
-        {runs.map((run) => (
-          <button
-            type="button"
-            key={run.output}
-            className={`run ${job.kind === "done" && job.result.output === run.output && view === "steps" ? "current" : ""}`}
-            title={run.output}
-            onClick={() => openRun(run)}
-          >
-            <div className="t">{run.name}</div>
-            <div className="s">{stampOf(run.output)} · {duration(run.seconds * 1000)}</div>
-          </button>
-        ))}
-        {!song && runs.length === 0 && <div className="run s">{t.noHistory}</div>}
-        <div className="spacer" />
-        {ready && (
-          <button
-            type="button"
-            className={`settings-link ${view === "settings" ? "on" : ""}`}
-            onClick={() => setView(view === "settings" ? "steps" : "settings")}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-            </svg>
-            {t.settings}
-          </button>
-        )}
+        <div className="history">
+          <h3>{t.history}</h3>
+          {song && (job.kind === "idle" || job.kind === "running") && (
+            <div className="run current">
+              <div className="t">{basename(song.path)}</div>
+              <div className="s">{currentState}</div>
+            </div>
+          )}
+          {runs.map((run) => (
+            <button
+              type="button"
+              key={run.output}
+              className={`run ${job.kind === "done" && job.result.output === run.output && view === "steps" ? "current" : ""}`}
+              title={run.output}
+              onClick={() => openRun(run)}
+            >
+              <div className="t">{run.name}</div>
+              <div className="s">{stampOf(run.output)} · {duration(run.seconds * 1000)}</div>
+            </button>
+          ))}
+          {!song && runs.length === 0 && <div className="run s">{t.noHistory}</div>}
+        </div>
+        <div className="foot">
+          {ready && (
+            <button
+              type="button"
+              className={`settings-link ${view === "settings" ? "on" : ""}`}
+              onClick={() => setView(view === "settings" ? "steps" : "settings")}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+              </svg>
+              {t.settings}
+            </button>
+          )}
+          {version && <small className="version">v{version}</small>}
+        </div>
       </aside>
       <main>
         {notice && (
@@ -811,6 +820,7 @@ function SettingsView(props: {
   busy: boolean;
   onSetup: () => void;
   onClose: () => void;
+  version: string | null;
 }) {
   const { t, lang, setLang } = useI18n();
   const chooseDir = async () => {
@@ -910,7 +920,7 @@ function SettingsView(props: {
 
       <div className="set-group">
         <h4>{t.about}</h4>
-        <Row k="utanuki" v="0.2.0 · MIT License" />
+        <Row k="utanuki" v={props.version ? `${props.version} · MIT License` : "MIT License"} />
         <Row k="Kim Vocal 2" v={<>{t.weightsBy}: Kimberley Jensen（MIT）<br />{t.onnxBy}: audiojs/mel-roformer（MIT）</>} />
         <Row k="BS-RoFormer Leap Xe" v={<>{t.weightsBy}: unwa (pcunwa)<br /><span className="warn">{t.leapxeLicense}</span></>} />
         <Row k={t.architecture} v="lucidrains/BS-RoFormer" />
