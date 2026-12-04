@@ -21,8 +21,12 @@ lint: ## Check formatting and clippy as CI does
 	cargo fmt --check
 	cargo clippy --locked --all-targets -- -D warnings
 
-desktop: ## Build the desktop app (.app and .dmg on macOS, .msi and .exe on Windows) into target/release/bundle
-	cd desktop && pnpm install --frozen-lockfile && pnpm tauri build
+# On macOS only the .app: the .dmg step drives Finder through AppleScript and fails in a terminal
+# without that permission (or leaves its temporary volume mounted). `pnpm tauri build` makes both.
+DESKTOP_BUNDLES := $(if $(filter Darwin,$(shell uname -s)),--bundles app,)
+
+desktop: ## Build the desktop app into target/release/bundle (.app on macOS, .msi and .exe on Windows)
+	cd desktop && pnpm install --frozen-lockfile && pnpm tauri build $(DESKTOP_BUNDLES)
 
 desktop-dev: ## Run the desktop app in development mode
 	cd desktop && pnpm install --frozen-lockfile && pnpm tauri dev

@@ -210,7 +210,7 @@ pnpm tauri dev            # 開発用に起動
 pnpm tauri build          # .app / .dmg（Windowsは .msi / .exe）を作成
 ```
 
-リポジトリのルートからは `make desktop`（`pnpm tauri build`）と `make desktop-dev`（`pnpm tauri dev`）でも同じことができます。
+リポジトリのルートからは `make desktop`（macOS では `pnpm tauri build --bundles app` で .app だけ）と `make desktop-dev`（`pnpm tauri dev`）でも同じことができます。
 
 ルートの `cargo build` / `cargo test` はアプリをビルドしません（workspace の `default-members` は core と command）。
 文言は `desktop/src/i18n/` の辞書にあり、日本語の辞書にあるキーが英語にないと型チェックで失敗します。
