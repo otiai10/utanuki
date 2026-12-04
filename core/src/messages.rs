@@ -4,6 +4,10 @@
 //! cannot be added without the other. Internal inconsistencies (a malformed graph, an unexpected
 //! tensor shape) stay in English for whoever investigates them, and so do the details that
 //! libraries and the OS append to an error.
+//!
+//! The engine does not translate: it hands out [`Message`] values (in errors and through
+//! [`crate::Reporter`]), and the front end picks the language where it shows them, with
+//! [`Message::text`] or, for an error, [`describe`].
 
 use crate::model::Spec;
 use std::{error::Error, fmt, path::PathBuf};
