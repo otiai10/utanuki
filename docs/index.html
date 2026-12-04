@@ -118,7 +118,7 @@ ol.steps li { counter-increment: s; display: grid; grid-template-columns: 40px m
 ol.steps li::before { content: counter(s); font-family: var(--font-pixel); font-size: 1.2rem; width: 36px; height: 36px; display: grid; place-items: center; background: var(--teal-soft); color: var(--teal); border-radius: 6px; }
 pre { margin: .4em 0 0; background: var(--code-bg); color: var(--code-fg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: .88rem; line-height: 1.6; }
 
-/* releases: filled from the GitHub API by the script at the bottom; only the link remains if that fails */
+/* releases: filled from releases.json by the script at the bottom; only the link remains if that fails */
 .releases { list-style: none; padding: 0; margin: 0 0 1em; display: grid; gap: 10px; }
 .releases:empty { display: none; }
 .release { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; min-width: 0; }
@@ -371,32 +371,25 @@ cargo build --release --locked</code></pre></div></li>
 })();
 </script>
 <script>
-// The latest releases, newest first: version (linked to its page), date, and the pull requests from
-// the generated notes ("* <title> by @<user> in <url>" under "## What's Changed"). Text only, never HTML.
+// Release notes from releases.json (newest first, kept in this repo next to the page), in the
+// browser's language: Japanese for ja, English otherwise. Text only, never HTML.
 (function () {
   const list = document.getElementById('releaseList');
-  const changes = body => {
-    const out = [];
-    let on = false;
-    for (const line of (body || '').split(/\r?\n/)) {
-      if (/^##\s/.test(line)) { on = /^##\s+What's Changed/.test(line); continue; }
-      if (on && line.startsWith('* ')) out.push(line.slice(2).split(' by @')[0].trim());
-    }
-    return out.filter(Boolean);
-  };
+  const ja = (navigator.languages && navigator.languages[0] || navigator.language || '').toLowerCase().startsWith('ja');
+  const lang = ja ? 'ja' : 'en', other = ja ? 'en' : 'ja';
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-  fetch('https://api.github.com/repos/otiai10/utanuki/releases?per_page=5', { headers: { Accept: 'application/vnd.github+json' } })
+  fetch('releases.json')
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(releases => {
-      releases.filter(r => !r.draft && !r.prerelease).forEach((r, i) => {
+      releases.slice(0, 5).forEach((r, i) => {
+        const notes = (r.notes && (r.notes[lang] || r.notes[other])) || [];
         const li = el('li', 'release'), head = el('div', 'head');
-        const a = el('a', 'ver', r.tag_name); a.href = r.html_url;
+        const a = el('a', 'ver', r.version); a.href = 'https://github.com/otiai10/utanuki/releases/tag/' + encodeURIComponent(r.version);
         head.appendChild(a);
-        if (i === 0) head.appendChild(el('span', 'tag ok', '最新'));
-        if (r.published_at) head.appendChild(el('span', 'date', r.published_at.slice(0, 10)));
+        if (i === 0) head.appendChild(el('span', 'tag ok', ja ? '最新' : 'Latest'));
+        if (r.date) head.appendChild(el('span', 'date', r.date));
         li.appendChild(head);
-        const items = changes(r.body);
-        if (items.length) { const ul = el('ul'); items.forEach(t => ul.appendChild(el('li', '', t))); li.appendChild(ul); }
+        if (notes.length) { const ul = el('ul'); ul.lang = r.notes[lang] ? lang : other; notes.forEach(t => ul.appendChild(el('li', '', t))); li.appendChild(ul); }
         list.appendChild(li);
       });
     })

@@ -1,0 +1,18 @@
+[
+  {
+    "version": "v0.2.0",
+    "date": "2026-12-03",
+    "notes": {
+      "ja": [
+        "Mac（Apple Silicon）で、モデル全体を Core ML（GPU）で動かすようにしました",
+        "名前を utanuki に変え、分離のエンジンとコマンドラインを分けました",
+        "紹介サイトを公開し、macOS・Linux・Windows 向けのコマンドライン版の配布を始めました"
+      ],
+      "en": [
+        "On Apple Silicon Macs, the whole model now runs on Core ML (GPU)",
+        "Renamed the tool to utanuki and split the separation engine from the command line",
+        "Published this site and started shipping the command-line version for macOS, Linux and Windows"
+      ]
+    }
+  }
+]
