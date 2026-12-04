@@ -569,6 +569,7 @@ make install</code></pre></div></li>
   document.addEventListener('langchange', render);
   // The desktop download, from the newest release that has the app (releases.json "desktop": true):
   // the .dmg on a Mac, the installer on Windows, the release page otherwise. Nothing before that.
+  // The file names follow .github/workflows/release.yml (job desktop, step Package); change both together.
   const showDesktop = (r) => {
     if (!r) return;
     const v = encodeURIComponent(r.version);

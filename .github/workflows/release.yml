@@ -12,8 +12,28 @@ on:
     paths: [".github/workflows/release.yml"]
 permissions:
   contents: read
+# A newer push to the same pull request replaces its rehearsal; tag runs are never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The name every asset carries, checked once before the slow builds: on a tag, the tag must
+  # match the workspace version.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.name.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: name
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+          fi
+          echo "release=v$version" >> "$GITHUB_OUTPUT"
   build:
+    needs: meta
     strategy:
       matrix:
         include:
@@ -30,20 +50,12 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Release name (the tag, which must match the workspace version)
-        shell: bash
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
-          fi
-          echo "RELEASE=v$version" >> "$GITHUB_ENV"
       - run: cargo test --locked
       - run: cargo build --release --locked
       - name: Package
         shell: bash
         run: |
-          name="utanuki-${RELEASE}-${{ matrix.target }}"
+          name="utanuki-${{ needs.meta.outputs.release }}-${{ matrix.target }}"
           mkdir "$name"
           cp README.md LICENSE "$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then
@@ -60,7 +72,9 @@ jobs:
           name: ${{ matrix.target }}
           path: ${{ env.ASSET }}
           if-no-files-found: error
+          retention-days: 1
   desktop:
+    needs: meta
     strategy:
       matrix:
         include:
@@ -80,14 +94,6 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Release name (the tag, which must match the workspace version)
-        shell: bash
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
-          fi
-          echo "RELEASE=v$version" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -101,7 +107,8 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          asset="utanuki-desktop-${RELEASE}-${{ matrix.target }}${{ matrix.suffix }}"
+          # docs/index.html (showDesktop) links to these names; change both together.
+          asset="utanuki-desktop-${{ needs.meta.outputs.release }}-${{ matrix.target }}${{ matrix.suffix }}"
           cp ${{ matrix.built }} "$asset"
           echo "ASSET=$asset" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
@@ -109,6 +116,7 @@ jobs:
           name: desktop-${{ matrix.target }}
           path: ${{ env.ASSET }}
           if-no-files-found: error
+          retention-days: 1
   publish:
     if: github.ref_type == 'tag'
     needs: [build, desktop]
