@@ -49,7 +49,6 @@ impl Lang {
     }
 }
 
-/// One message, with what it mentions.
 /// One message, with what it mentions. Shown in English by `Display`; [`Message::text`] picks the
 /// language. Errors carry it (see [`describe`]) and [`crate::Reporter`] receives it, so the front end
 /// chooses the language where it shows the message.
@@ -473,7 +472,8 @@ impl Error for Message {}
 
 /// A [`Message`] explaining the error under it. anyhow's `context` would hide the message from
 /// [`describe`] (a context layer cannot be downcast from the error chain), so the engine wraps
-/// errors in this instead; it shows only the message and leaves the cause to the chain.
+/// errors in this instead; it shows only the message and leaves the cause to the chain. A message
+/// raised on its own (`bail!(Message::…)`, `ensure!(…, Message::…)`) is the error itself.
 #[derive(Debug)]
 pub(crate) struct Explained {
     message: Message,
@@ -498,27 +498,19 @@ pub(crate) trait Explain<T> {
     fn explain(self, message: impl FnOnce() -> Message) -> anyhow::Result<T>;
 }
 
+fn explained(message: Message, source: Option<anyhow::Error>) -> anyhow::Error {
+    Explained { message, source }.into()
+}
+
 impl<T, E: Into<anyhow::Error>> Explain<T> for Result<T, E> {
     fn explain(self, message: impl FnOnce() -> Message) -> anyhow::Result<T> {
-        self.map_err(|e| {
-            Explained {
-                message: message(),
-                source: Some(e.into()),
-            }
-            .into()
-        })
+        self.map_err(|e| explained(message(), Some(e.into())))
     }
 }
 
 impl<T> Explain<T> for Option<T> {
     fn explain(self, message: impl FnOnce() -> Message) -> anyhow::Result<T> {
-        self.ok_or_else(|| {
-            Explained {
-                message: message(),
-                source: None,
-            }
-            .into()
-        })
+        self.ok_or_else(|| explained(message(), None))
     }
 }
 

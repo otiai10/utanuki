@@ -115,7 +115,7 @@ pub fn verify(spec: &'static Spec, path: &Path) -> Result<()> {
                 let file = path.join(name);
                 ensure!(
                     sha256_file(&file)? == sha,
-                    Message::SplitFileMismatch(spec, file.clone())
+                    Message::SplitFileMismatch(spec, file)
                 );
             }
         }
