@@ -52,7 +52,7 @@ pub const KIM: Spec = Spec {
     url: Some(
         "https://huggingface.co/audiojs/mel-roformer/resolve/c1aba02c00a0bee852d6754fe6ede8164f90a4b3/mel-roformer.fp16.onnx",
     ),
-    how_to_get: "run `utanuki setup` first",
+    how_to_get: "run `utanuki setup` to download it (or `utanuki download-model --output <path>` for another location)",
     sha: "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
     layout: Layout::Single {
         coreml_sha: "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871",
@@ -101,9 +101,10 @@ pub fn verify(spec: &Spec, path: &Path) -> Result<()> {
             let sha = sha256_file(path).with_context(open_hint)?;
             ensure!(
                 sha == spec.sha,
-                "{} SHA-256 mismatch for {}; expected the pinned ONNX graph",
+                "{} SHA-256 mismatch for {}; expected the pinned ONNX graph; {}",
                 spec.name,
-                path.display()
+                path.display(),
+                spec.how_to_get
             );
         }
         Layout::Split { layers } => {
@@ -146,9 +147,17 @@ pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()>
         reporter.busy(&format!("Verifying {}", spec.name));
         let verified = verify(spec, path);
         reporter.idle();
-        verified?;
-        reporter.log("Model already cached and verified");
-        return Ok(());
+        if verified.is_ok() {
+            reporter.log("Model already cached and verified");
+            return Ok(());
+        }
+        // Keep the bad file until a verified copy replaces it, so a failed download leaves
+        // things no worse than before.
+        reporter.log(&format!(
+            "{} at {} failed verification; downloading it again",
+            spec.name,
+            path.display()
+        ));
     }
     let parent = path
         .parent()
@@ -179,7 +188,7 @@ pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()>
     let verified = verify(spec, tmp.path());
     reporter.idle();
     verified?;
-    tmp.persist_noclobber(path)?;
+    tmp.persist(path)?;
     reporter.log(&format!("Saved verified model: {}", path.display()));
     Ok(())
 }
@@ -732,6 +741,10 @@ fn from_planar(values: &[f32], frames: usize) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
     #[test]
     fn transpose_and_layout_round_trip() {
         let x: Vec<f32> = (0..2 * 3 * 4).map(|v| v as f32).collect();
@@ -742,6 +755,80 @@ mod tests {
         let spec: Vec<f32> = (0..BINS * 2 * frames * 2).map(|v| v as f32).collect();
         assert_eq!(from_planar(&to_planar(&spec, frames), frames), spec);
     }
+
+    /// A one-file HTTP server on 127.0.0.1 that answers every request with `status` and `body`,
+    /// and counts the requests.
+    fn serve(status: u16, body: &'static [u8]) -> (&'static str, Arc<AtomicUsize>) {
+        use std::{io::BufRead, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/model.onnx", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    line.clear();
+                }
+                counter.fetch_add(1, Ordering::SeqCst);
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(body);
+            }
+        });
+        (Box::leak(url.into_boxed_str()), hits)
+    }
+
+    /// A downloadable single-file model whose pinned SHA-256 is that of `good`.
+    fn spec(url: &'static str, good: &[u8]) -> Spec {
+        let sha = format!("{:x}", Sha256::digest(good));
+        Spec {
+            url: Some(url),
+            sha: Box::leak(sha.into_boxed_str()),
+            ..KIM
+        }
+    }
+
+    const GOOD: &[u8] = b"the pinned weights";
+
+    #[test]
+    fn download_replaces_a_corrupt_model() {
+        let (url, hits) = serve(200, GOOD);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.onnx");
+        std::fs::write(&path, b"corrupt").unwrap();
+        download(&spec(url, GOOD), &path, &()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), GOOD);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn failed_redownload_leaves_the_corrupt_model_in_place() {
+        for (status, body) in [(500, GOOD), (200, &b"also wrong"[..])] {
+            let (url, _) = serve(status, body);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("model.onnx");
+            std::fs::write(&path, b"corrupt").unwrap();
+            assert!(download(&spec(url, GOOD), &path, &()).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"corrupt");
+        }
+    }
+
+    #[test]
+    fn a_verified_model_is_not_downloaded_again() {
+        let (url, hits) = serve(200, GOOD);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.onnx");
+        std::fs::write(&path, GOOD).unwrap();
+        download(&spec(url, GOOD), &path, &()).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+    }
+
     #[test]
     fn split_manifest_names() {
         let n = split_names(2);

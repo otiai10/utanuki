@@ -31,13 +31,19 @@ fn invalid_overlap_fails_before_runtime() {
 #[test]
 fn corrupt_model_is_rejected_without_runtime() {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("bad.onnx");
-    std::fs::write(&p, b"not weights").unwrap();
+    let model = dir.path().join("bad.onnx");
+    std::fs::write(&model, b"not weights").unwrap();
+    let song = dir.path().join("song.wav");
+    utanuki_core::audio::write(&song, &[vec![0.0; 4410], vec![0.0; 4410]], 44100).unwrap();
     let r = binary()
-        .args(["download-model", "--output"])
-        .arg(&p)
+        .arg(&song)
+        .args(["--preset", "kim", "--model"])
+        .arg(&model)
+        .env("ORT_DYLIB_PATH", dir.path().join("no-runtime"))
         .output()
         .unwrap();
     assert!(!r.status.success());
-    assert!(String::from_utf8_lossy(&r.stderr).contains("SHA-256 mismatch"));
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(err.contains("SHA-256 mismatch"), "{err}");
+    assert!(err.contains("utanuki setup"), "{err}");
 }
