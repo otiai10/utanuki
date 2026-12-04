@@ -1,0 +1,221 @@
+- generic [ref=f1e2]:
+  - banner [ref=f1e3]:
+    - link "utanuki" [ref=f1e4] [cursor=pointer]:
+      - /url: "#"
+    - navigation "ページ内リンク" [ref=f1e5]:
+      - link "精度" [ref=f1e6] [cursor=pointer]:
+        - /url: "#accuracy"
+      - link "動作環境" [ref=f1e7] [cursor=pointer]:
+        - /url: "#env"
+      - link "使い方" [ref=f1e8] [cursor=pointer]:
+        - /url: "#start"
+      - link "リリース" [ref=f1e9] [cursor=pointer]:
+        - /url: "#releases"
+      - link "ライセンス" [ref=f1e10] [cursor=pointer]:
+        - /url: "#credits"
+      - link "GitHub" [ref=f1e11] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki
+    - group "Language" [ref=f1e12]:
+      - button "日本語" [pressed] [ref=f1e13] [cursor=pointer]
+      - button "English" [ref=f1e14] [cursor=pointer]
+  - generic [ref=f1e15]:
+    - generic [ref=f1e16]:
+      - generic [ref=f1e17]: vocal / instrumental separation
+      - heading "utanuki" [level=1] [ref=f1e18]
+      - paragraph [ref=f1e19]: 歌入りの音源を、ボーカルと伴奏に分けます。処理はすべて手元のマシンの GPU で行い、音源はどこにもアップロードしません。
+      - generic [ref=f1e20]:
+        - link "ダウンロード" [ref=f1e21] [cursor=pointer]:
+          - /url: https://github.com/otiai10/utanuki/releases/latest
+        - link "ソースからビルド" [ref=f1e22] [cursor=pointer]:
+          - /url: "#start"
+      - paragraph [ref=f1e23]: macOS（Apple Silicon）、Linux（x86_64）、Windows（x86_64）向けのコマンドライン版です。モデルは初回に取得します。
+    - button "うたぬきをつつく" [ref=f1e25] [cursor=pointer]:
+      - img "ヘッドホンをつけて頭に葉っぱをのせた、ドット絵のたぬき" [ref=f1e26]
+  - generic "ミックス音源がボーカルと伴奏に分かれる図" [ref=f1e27]:
+    - generic [ref=f1e28]: song.wav
+    - generic [aria-hidden] [ref=f1e103]: →
+    - generic [ref=f1e104]:
+      - generic [ref=f1e105]: vocals.wav
+      - generic [ref=f1e149]: instrumental.wav
+  - region "特徴" [ref=f1e224]:
+    - heading "特徴" [level=2] [ref=f1e225]
+    - generic [ref=f1e226]:
+      - generic [ref=f1e227]:
+        - generic [ref=f1e228]: "01"
+        - heading "手元で完結" [level=3] [ref=f1e229]
+        - paragraph [ref=f1e230]: 音源は外に出ません。モデルを一度取得したあとは、オフラインで使えます。
+      - generic [ref=f1e231]:
+        - generic [ref=f1e232]: "02"
+        - heading "GPU で処理" [level=3] [ref=f1e233]
+        - paragraph [ref=f1e234]: Mac は Core ML で動かしています。NVIDIA の CUDA と Windows の DirectML にも対応していますが、まだ実機で確かめていません。GPU がなければ CPU と明示して動きます。
+      - generic [ref=f1e235]:
+        - generic [ref=f1e236]: "03"
+        - heading "精度を優先" [level=3] [ref=f1e237]
+        - paragraph [ref=f1e238]: 時間がかかっても、精度を落とす近道はとりません。2 つのモデルを合成するアンサンブルが既定です。
+  - region "精度" [ref=f1e239]:
+    - heading "精度" [level=2] [ref=f1e240]
+    - table [ref=f1e242]:
+      - rowgroup [ref=f1e243]:
+        - row [ref=f1e244]:
+          - columnheader "分離のしかた" [ref=f1e245]
+          - columnheader "ボーカル SDR" [ref=f1e246]
+      - rowgroup [ref=f1e247]:
+        - row [ref=f1e248]:
+          - cell "Kim Vocal 2 のみ" [ref=f1e249]
+          - cell "12.09 dB" [ref=f1e250]
+        - row [ref=f1e251]:
+          - cell "BS-RoFormer Leap Xe のみ" [ref=f1e252]
+          - cell "13.30 dB" [ref=f1e253]
+        - row [ref=f1e254]:
+          - cell "アンサンブル（Kim 0.15 + Leap Xe 0.85、既定）" [ref=f1e255]
+          - cell "13.32 dB" [ref=f1e256]
+    - paragraph [ref=f1e257]:
+      - text: MUSDB18-HQ の 16 曲、各 45 秒区間を utanuki 本体（重なり 0.75、Core ML）で処理して測りました。重み 0.15 は同じ 16 曲で選んだため、アンサンブルの値はやや楽観的です。測り方の詳細は
+      - link "VALIDATION.md" [ref=f1e258] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki/blob/main/VALIDATION.md
+      - text: にあります。
+    - paragraph [ref=f1e259]: "処理時間の目安: 2 分 58 秒の曲をアンサンブルで、Apple Silicon の Core ML（2 回目以降）で約 4 分 47 秒（重なり 0.5 で計測。既定の 0.75 ではその約 2 倍）。初回はモデルのコンパイルでさらに数分かかります。"
+  - region "動作環境" [ref=f1e260]:
+    - heading "動作環境" [level=2] [ref=f1e261]
+    - table [ref=f1e263]:
+      - rowgroup [ref=f1e264]:
+        - row [ref=f1e265]:
+          - columnheader "環境" [ref=f1e266]
+          - columnheader "確認状況" [ref=f1e267]
+          - columnheader "ランタイムの入れ方" [ref=f1e268]
+      - rowgroup [ref=f1e269]:
+        - row [ref=f1e270]:
+          - cell "macOS（Apple Silicon）・Core ML" [ref=f1e271]
+          - cell "実機で確認済み・おすすめ" [ref=f1e272]
+          - cell [ref=f1e274]:
+            - code [ref=f1e275]: utanuki setup
+        - row [ref=f1e276]:
+          - cell "macOS・Linux（x86_64）・CPU" [ref=f1e277]
+          - cell "実機で確認済み" [ref=f1e278]
+          - cell [ref=f1e280]:
+            - code [ref=f1e281]: utanuki setup
+        - row [ref=f1e282]:
+          - cell "Linux ＋ NVIDIA GPU・CUDA" [ref=f1e283]
+          - cell "未確認" [ref=f1e284]
+          - cell [ref=f1e286]:
+            - code [ref=f1e287]: utanuki setup --backend cuda
+            - text: 。NVIDIA ドライバ・CUDA・cuDNN も必要
+        - row [ref=f1e288]:
+          - cell "Windows（x86_64）・DirectML" [ref=f1e289]
+          - cell "未確認" [ref=f1e290]
+          - cell [ref=f1e292]:
+            - link "ONNX Runtime 公式" [ref=f1e293] [cursor=pointer]:
+              - /url: https://onnxruntime.ai/docs/install/
+            - text: から DirectML 版を入れ、
+            - code [ref=f1e294]: "--runtime"
+            - text: で指定（
+            - code [ref=f1e295]: setup
+            - text: では取得できません）
+    - paragraph [ref=f1e296]: "メモリの目安（実測）: 2 分 58 秒の曲をアンサンブルで処理したときのピークは、Core ML の 2 回目以降で約 4.2 GB、初回のコンパイル込みで約 8.1 GB、CPU で約 5.9 GB でした（Apple Silicon・メモリ 48 GB の機体で計測）。これより少ないメモリの機体では試していません。"
+    - paragraph [ref=f1e297]: "ディスク: モデル約 464 MB。Mac で Core ML を使う場合は、初回のコンパイル結果をキャッシュとして約 3.6 GB 保存します。"
+  - region "使い方" [ref=f1e298]:
+    - heading "使い方" [level=2] [ref=f1e299]
+    - list [ref=f1e300]:
+      - listitem [ref=f1e301]:
+        - generic [ref=f1e302]:
+          - heading "入手する" [level=3] [ref=f1e303]
+          - paragraph [ref=f1e304]:
+            - link "最新のリリース" [ref=f1e305] [cursor=pointer]:
+              - /url: https://github.com/otiai10/utanuki/releases/latest
+            - text: から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、
+            - code [ref=f1e306]: xattr -d com.apple.quarantine utanuki
+            - text: で解除できます（署名はまだしていません）。
+          - code [ref=f1e308]: git clone https://github.com/otiai10/utanuki.git cd utanuki cargo build --release --locked
+      - listitem [ref=f1e309]:
+        - generic [ref=f1e310]:
+          - heading "準備する（最初に一度）" [level=3] [ref=f1e311]
+          - paragraph [ref=f1e312]:
+            - text: ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。Mac は Core ML 対応版、ほかは CPU 版が入ります。NVIDIA GPU なら
+            - code [ref=f1e313]: "--backend cuda"
+            - text: を付けます。準備の状態は
+            - code [ref=f1e314]: utanuki setup --check
+            - text: で確かめられます（何も取得しません）。
+          - code [ref=f1e316]: ./target/release/utanuki setup
+      - listitem [ref=f1e317]:
+        - generic [ref=f1e318]:
+          - heading "分ける" [level=3] [ref=f1e319]
+          - paragraph [ref=f1e320]:
+            - code [ref=f1e321]: result/
+            - text: に
+            - code [ref=f1e322]: vocals.wav
+            - text: と
+            - code [ref=f1e323]: instrumental.wav
+            - text: ができます。どのフォルダからでも動きます。
+          - code [ref=f1e325]: ./target/release/utanuki song.wav -o result
+    - paragraph [ref=f1e326]:
+      - text: 高精度のアンサンブルには、Leap Xe を手元で一度変換する手順が要ります（下のライセンスの項を参照）。変換がなければ Kim Vocal 2 だけで分離します。手順は
+      - link "README" [ref=f1e327] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki#readme
+      - text: にあります。
+  - region "リリース" [ref=f1e328]:
+    - heading "リリース" [level=2] [ref=f1e329]
+    - list [ref=f1e330]:
+      - listitem [ref=f1e331]:
+        - generic [ref=f1e332]:
+          - link "v0.3.0" [ref=f1e333] [cursor=pointer]:
+            - /url: https://github.com/otiai10/utanuki/releases/tag/v0.3.0
+          - generic [ref=f1e334]: 最新
+          - generic [ref=f1e335]: 2026-12-04
+        - list [ref=f1e336]:
+          - listitem [ref=f1e337]: utanuki setup で、ランタイムとモデルを一度入れればどのフォルダからでも使えるようにしました（ORT_DYLIB_PATH の設定は要らなくなりました）
+          - listitem [ref=f1e338]: ランタイムとモデルの置き場所を、どの OS でもホームの .utanuki にまとめました。これまでの ORT_DYLIB_PATH と、作業フォルダの models/ もそのまま使えます
+          - listitem [ref=f1e339]: 検証に失敗した Kim のモデルを、止まらずにダウンロードし直すようにしました
+      - listitem [ref=f1e340]:
+        - generic [ref=f1e341]:
+          - link "v0.2.0" [ref=f1e342] [cursor=pointer]:
+            - /url: https://github.com/otiai10/utanuki/releases/tag/v0.2.0
+          - generic [ref=f1e343]: 2026-12-03
+        - list [ref=f1e344]:
+          - listitem [ref=f1e345]: Mac（Apple Silicon）で、モデル全体を Core ML（GPU）で動かすようにしました
+          - listitem [ref=f1e346]: 名前を utanuki に変え、分離のエンジンとコマンドラインを分けました
+          - listitem [ref=f1e347]: 紹介サイトを公開し、macOS・Linux・Windows 向けのコマンドライン版の配布を始めました
+    - paragraph [ref=f1e348]:
+      - link "すべてのリリースを GitHub で見る" [ref=f1e349] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki/releases
+  - region "モデルとライセンス" [ref=f1e350]:
+    - heading "モデルとライセンス" [level=2] [ref=f1e351]
+    - generic [ref=f1e352]:
+      - generic [ref=f1e353]:
+        - generic [ref=f1e354]: utanuki
+        - generic [ref=f1e355]: MIT License
+      - generic [ref=f1e356]:
+        - generic [ref=f1e357]: Kim Vocal 2
+        - generic [ref=f1e358]:
+          - text: "重み:"
+          - link "Kimberley Jensen" [ref=f1e359] [cursor=pointer]:
+            - /url: https://huggingface.co/KimberleyJSN/melbandroformer
+          - text: "（MIT）。ONNX 変換と float16 重み:"
+          - link "audiojs/mel-roformer" [ref=f1e360] [cursor=pointer]:
+            - /url: https://huggingface.co/audiojs/mel-roformer
+          - text: （MIT）。
+      - generic [ref=f1e361]:
+        - generic [ref=f1e362]: BS-RoFormer Leap Xe
+        - generic [ref=f1e363]:
+          - text: "重み:"
+          - link "unwa (pcunwa)" [ref=f1e364] [cursor=pointer]:
+            - /url: https://huggingface.co/pcunwa/BS-Roformer-Leap
+          - text: 。利用条件の記載がないため、utanuki は配布も同梱もしません。使う人が各自の環境で変換します。変換したファイルは公開しないでください。
+      - generic [ref=f1e365]:
+        - generic [ref=f1e366]: モデル構造
+        - generic [ref=f1e367]:
+          - link "lucidrains/BS-RoFormer" [ref=f1e368] [cursor=pointer]:
+            - /url: https://github.com/lucidrains/BS-RoFormer
+          - text: （MIT）
+      - generic [ref=f1e369]:
+        - generic [ref=f1e370]: ライブラリ
+        - generic [ref=f1e371]: ONNX Runtime（Microsoft、MIT）、RustFFT、Symphonia ほか。各ライブラリのライセンスに従います。
+    - heading "引用" [level=3] [ref=f1e372]
+    - paragraph [ref=f1e373]: 研究や作品で使うときは、元のモデルの論文を引用してください。
+    - generic [ref=f1e374]:
+      - generic [ref=f1e375]: Ju-Chiang Wang, Wei-Tsung Lu, Minz Won. “Mel-Band RoFormer for Music Source Separation.” arXiv:2310.01809, 2023.
+      - generic [ref=f1e376]: Wei-Tsung Lu, Ju-Chiang Wang, Qiuqiang Kong, Yun-Ning Hung. “Music Source Separation with Band-Split RoPE Transformer.” arXiv:2309.02612, 2023.
+  - img "お辞儀をするうたぬき" [ref=f1e378]
+  - contentinfo [ref=f1e379]:
+    - generic [ref=f1e380]: utanuki · MIT License
+    - link "github.com/otiai10/utanuki" [ref=f1e381] [cursor=pointer]:
+      - /url: https://github.com/otiai10/utanuki

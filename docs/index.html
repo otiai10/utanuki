@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>utanuki</title>
-<meta name="description" content="utanuki は、歌入りの音源をボーカルと伴奏に分けるローカル実行のソフトウェアです。音源はアップロードせず、手元の GPU で処理します。">
+<meta name="description" content="utanuki は、歌入りの音源をボーカルと伴奏に分けるローカル実行のソフトウェアです。音源はアップロードせず、手元の GPU で処理します。 / utanuki splits a song into vocals and accompaniment, running locally. Your audio is never uploaded; it is processed on the GPU of your own machine.">
 <meta property="og:title" content="utanuki">
-<meta property="og:description" content="歌入りの音源を、ボーカルと伴奏に。手元のマシンで、GPU で。">
+<meta property="og:description" content="歌入りの音源を、ボーカルと伴奏に。手元のマシンで、GPU で。 / Split a song into vocals and accompaniment, on your own machine, on the GPU.">
 <meta property="og:image" content="https://otiai10.com/utanuki/utanuki.png">
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -59,6 +59,13 @@ code { font-family: var(--font-mono); font-size: .9em; }
 .top nav { display: flex; gap: 18px; font-size: .92rem; }
 .top nav a { color: var(--muted); text-decoration: none; }
 .top nav a:hover { color: var(--fg); }
+.top { gap: 16px; }
+.top nav { margin-left: auto; }
+.lang { display: flex; gap: 2px; font-size: .88rem; }
+.lang[hidden] { display: none; }
+.lang button { font: inherit; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+.lang button[aria-pressed="true"] { color: var(--teal); border-color: var(--teal); font-weight: 700; }
+.lang button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 
 /* hero */
 .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 32px; align-items: center; padding-block: 28px 56px; }
@@ -152,6 +159,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
   .arrow { transform: rotate(90deg); justify-self: center; }
   .credit { grid-template-columns: 1fr; gap: 2px; }
   .top nav { display: none; }
+  .top .lang { margin-left: auto; }
 }
 </style>
 </head>
@@ -159,33 +167,37 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
 <div class="wrap">
   <header class="top">
     <a class="mark" href="#"><img src="favicon.png" alt="" width="32" height="32">utanuki</a>
-    <nav aria-label="ページ内リンク">
-      <a href="#accuracy">精度</a>
-      <a href="#env">動作環境</a>
-      <a href="#start">使い方</a>
-      <a href="#releases">リリース</a>
-      <a href="#credits">ライセンス</a>
+    <nav aria-label="ページ内リンク" data-i18n-attr="aria-label:nav.label">
+      <a href="#accuracy" data-i18n="nav.accuracy">精度</a>
+      <a href="#env" data-i18n="nav.env">動作環境</a>
+      <a href="#start" data-i18n="nav.start">使い方</a>
+      <a href="#releases" data-i18n="nav.releases">リリース</a>
+      <a href="#credits" data-i18n="nav.credits">ライセンス</a>
       <a href="https://github.com/otiai10/utanuki">GitHub</a>
     </nav>
+    <div class="lang" id="lang" hidden role="group" aria-label="Language">
+      <button type="button" lang="ja" data-lang="ja">日本語</button>
+      <button type="button" lang="en" data-lang="en">English</button>
+    </div>
   </header>
 
   <div class="hero">
     <div>
       <div class="eyebrow">vocal / instrumental separation</div>
       <h1>utanuki</h1>
-      <p class="lead">歌入りの音源を、ボーカルと伴奏に分けます。<br>処理はすべて手元のマシンの GPU で行い、音源はどこにもアップロードしません。</p>
+      <p class="lead" data-i18n="hero.lead">歌入りの音源を、ボーカルと伴奏に分けます。<br>処理はすべて手元のマシンの GPU で行い、音源はどこにもアップロードしません。</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/otiai10/utanuki/releases/latest">ダウンロード</a>
-        <a class="btn ghost" href="#start">ソースからビルド</a>
+        <a class="btn primary" href="https://github.com/otiai10/utanuki/releases/latest" data-i18n="hero.download">ダウンロード</a>
+        <a class="btn ghost" href="#start" data-i18n="hero.build">ソースからビルド</a>
       </div>
-      <p class="note">macOS（Apple Silicon）、Linux（x86_64）、Windows（x86_64）向けのコマンドライン版です。モデルは初回に取得します。</p>
+      <p class="note" data-i18n="hero.note">macOS（Apple Silicon）、Linux（x86_64）、Windows（x86_64）向けのコマンドライン版です。モデルは初回に取得します。</p>
     </div>
     <div class="tanuki-wrap">
-      <button class="tanuki" type="button" id="tanuki" aria-label="うたぬきをつつく"><img id="tanukiImg" src="mascot/front.png" alt="ヘッドホンをつけて頭に葉っぱをのせた、ドット絵のたぬき" width="560" height="520"></button>
+      <button class="tanuki" type="button" id="tanuki" aria-label="うたぬきをつつく" data-i18n-attr="aria-label:tanuki.label"><img id="tanukiImg" src="mascot/front.png" alt="ヘッドホンをつけて頭に葉っぱをのせた、ドット絵のたぬき" data-i18n-attr="alt:tanuki.alt" width="560" height="520"></button>
     </div>
   </div>
 
-  <div class="split" aria-label="ミックス音源がボーカルと伴奏に分かれる図">
+  <div class="split" aria-label="ミックス音源がボーカルと伴奏に分かれる図" data-i18n-attr="aria-label:split.label">
     <div class="lane"><span class="name">song.wav</span><div class="bars" id="mix" style="--c: var(--fg)"></div></div>
     <div class="arrow" aria-hidden="true">→</div>
     <div class="outs">
@@ -195,86 +207,86 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
   </div>
 
   <section aria-labelledby="why">
-    <h2 id="why">特徴</h2>
+    <h2 id="why" data-i18n="why.h">特徴</h2>
     <div class="grid3">
-      <div class="card"><div class="ico">01</div><h3>手元で完結</h3><p>音源は外に出ません。モデルを一度取得したあとは、オフラインで使えます。</p></div>
-      <div class="card"><div class="ico">02</div><h3>GPU で処理</h3><p>Mac は Core ML で動かしています。NVIDIA の CUDA と Windows の DirectML にも対応していますが、まだ実機で確かめていません。GPU がなければ CPU と明示して動きます。</p></div>
-      <div class="card"><div class="ico">03</div><h3>精度を優先</h3><p>時間がかかっても、精度を落とす近道はとりません。2 つのモデルを合成するアンサンブルが既定です。</p></div>
+      <div class="card"><div class="ico">01</div><h3 data-i18n="why.1h">手元で完結</h3><p data-i18n="why.1p">音源は外に出ません。モデルを一度取得したあとは、オフラインで使えます。</p></div>
+      <div class="card"><div class="ico">02</div><h3 data-i18n="why.2h">GPU で処理</h3><p data-i18n="why.2p">Mac は Core ML で動かしています。NVIDIA の CUDA と Windows の DirectML にも対応していますが、まだ実機で確かめていません。GPU がなければ CPU と明示して動きます。</p></div>
+      <div class="card"><div class="ico">03</div><h3 data-i18n="why.3h">精度を優先</h3><p data-i18n="why.3p">時間がかかっても、精度を落とす近道はとりません。2 つのモデルを合成するアンサンブルが既定です。</p></div>
     </div>
   </section>
 
   <section id="accuracy" aria-labelledby="acc">
-    <h2 id="acc">精度</h2>
+    <h2 id="acc" data-i18n="acc.h">精度</h2>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>分離のしかた</th><th class="num">ボーカル SDR</th></tr></thead>
+        <thead><tr><th data-i18n="acc.th1">分離のしかた</th><th class="num" data-i18n="acc.th2">ボーカル SDR</th></tr></thead>
         <tbody>
-          <tr><td>Kim Vocal 2 のみ</td><td class="num">12.09 dB</td></tr>
-          <tr><td>BS-RoFormer Leap Xe のみ</td><td class="num">13.30 dB</td></tr>
-          <tr class="best"><td>アンサンブル（Kim 0.15 + Leap Xe 0.85、既定）</td><td class="num">13.32 dB</td></tr>
+          <tr><td data-i18n="acc.r1">Kim Vocal 2 のみ</td><td class="num">12.09 dB</td></tr>
+          <tr><td data-i18n="acc.r2">BS-RoFormer Leap Xe のみ</td><td class="num">13.30 dB</td></tr>
+          <tr class="best"><td data-i18n="acc.r3">アンサンブル（Kim 0.15 + Leap Xe 0.85、既定）</td><td class="num">13.32 dB</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="caption">MUSDB18-HQ の 16 曲、各 45 秒区間を utanuki 本体（重なり 0.75、Core ML）で処理して測りました。重み 0.15 は同じ 16 曲で選んだため、アンサンブルの値はやや楽観的です。測り方の詳細は <a href="https://github.com/otiai10/utanuki/blob/main/VALIDATION.md">VALIDATION.md</a> にあります。</p>
-    <p class="caption">処理時間の目安: 2 分 58 秒の曲をアンサンブルで、Apple Silicon の Core ML（2 回目以降）で約 4 分 47 秒（重なり 0.5 で計測。既定の 0.75 ではその約 2 倍）。初回はモデルのコンパイルでさらに数分かかります。</p>
+    <p class="caption" data-i18n="acc.c1">MUSDB18-HQ の 16 曲、各 45 秒区間を utanuki 本体（重なり 0.75、Core ML）で処理して測りました。重み 0.15 は同じ 16 曲で選んだため、アンサンブルの値はやや楽観的です。測り方の詳細は <a href="https://github.com/otiai10/utanuki/blob/main/VALIDATION.md">VALIDATION.md</a> にあります。</p>
+    <p class="caption" data-i18n="acc.c2">処理時間の目安: 2 分 58 秒の曲をアンサンブルで、Apple Silicon の Core ML（2 回目以降）で約 4 分 47 秒（重なり 0.5 で計測。既定の 0.75 ではその約 2 倍）。初回はモデルのコンパイルでさらに数分かかります。</p>
   </section>
 
   <section id="env" aria-labelledby="ev">
-    <h2 id="ev">動作環境</h2>
+    <h2 id="ev" data-i18n="env.h">動作環境</h2>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>環境</th><th>確認状況</th><th>ランタイムの入れ方</th></tr></thead>
+        <thead><tr><th data-i18n="env.th1">環境</th><th data-i18n="env.th2">確認状況</th><th data-i18n="env.th3">ランタイムの入れ方</th></tr></thead>
         <tbody>
-          <tr class="best"><td>macOS（Apple Silicon）・Core ML</td><td><span class="tag ok">実機で確認済み・おすすめ</span></td><td><code>utanuki setup</code></td></tr>
-          <tr><td>macOS・Linux（x86_64）・CPU</td><td><span class="tag ok">実機で確認済み</span></td><td><code>utanuki setup</code></td></tr>
-          <tr><td>Linux ＋ NVIDIA GPU・CUDA</td><td><span class="tag">未確認</span></td><td><code>utanuki setup --backend cuda</code>。NVIDIA ドライバ・CUDA・cuDNN も必要</td></tr>
-          <tr><td>Windows（x86_64）・DirectML</td><td><span class="tag">未確認</span></td><td><a href="https://onnxruntime.ai/docs/install/">ONNX Runtime 公式</a>から DirectML 版を入れ、<code>--runtime</code> で指定（<code>setup</code> では取得できません）</td></tr>
+          <tr class="best"><td data-i18n="env.e1">macOS（Apple Silicon）・Core ML</td><td><span class="tag ok" data-i18n="env.s1">実機で確認済み・おすすめ</span></td><td><code>utanuki setup</code></td></tr>
+          <tr><td data-i18n="env.e2">macOS・Linux（x86_64）・CPU</td><td><span class="tag ok" data-i18n="env.s2">実機で確認済み</span></td><td><code>utanuki setup</code></td></tr>
+          <tr><td data-i18n="env.e3">Linux ＋ NVIDIA GPU・CUDA</td><td><span class="tag" data-i18n="env.s3">未確認</span></td><td data-i18n="env.i3"><code>utanuki setup --backend cuda</code>。NVIDIA ドライバ・CUDA・cuDNN も必要</td></tr>
+          <tr><td data-i18n="env.e4">Windows（x86_64）・DirectML</td><td><span class="tag" data-i18n="env.s3">未確認</span></td><td data-i18n="env.i4"><a href="https://onnxruntime.ai/docs/install/">ONNX Runtime 公式</a>から DirectML 版を入れ、<code>--runtime</code> で指定（<code>setup</code> では取得できません）</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="caption">メモリの目安（実測）: 2 分 58 秒の曲をアンサンブルで処理したときのピークは、Core ML の 2 回目以降で約 4.2 GB、初回のコンパイル込みで約 8.1 GB、CPU で約 5.9 GB でした（Apple Silicon・メモリ 48 GB の機体で計測）。これより少ないメモリの機体では試していません。</p>
-    <p class="caption">ディスク: モデル約 464 MB。Mac で Core ML を使う場合は、初回のコンパイル結果をキャッシュとして約 3.6 GB 保存します。</p>
+    <p class="caption" data-i18n="env.c1">メモリの目安（実測）: 2 分 58 秒の曲をアンサンブルで処理したときのピークは、Core ML の 2 回目以降で約 4.2 GB、初回のコンパイル込みで約 8.1 GB、CPU で約 5.9 GB でした（Apple Silicon・メモリ 48 GB の機体で計測）。これより少ないメモリの機体では試していません。</p>
+    <p class="caption" data-i18n="env.c2">ディスク: モデル約 464 MB。Mac で Core ML を使う場合は、初回のコンパイル結果をキャッシュとして約 3.6 GB 保存します。</p>
   </section>
 
   <section id="start" aria-labelledby="st">
-    <h2 id="st">使い方</h2>
+    <h2 id="st" data-i18n="st.h">使い方</h2>
     <ol class="steps">
-      <li><div><h3>入手する</h3><p><a href="https://github.com/otiai10/utanuki/releases/latest">最新のリリース</a>から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、<code>xattr -d com.apple.quarantine utanuki</code> で解除できます（署名はまだしていません）。</p>
+      <li><div><h3 data-i18n="st.1h">入手する</h3><p data-i18n="st.1p"><a href="https://github.com/otiai10/utanuki/releases/latest">最新のリリース</a>から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、<code>xattr -d com.apple.quarantine utanuki</code> で解除できます（署名はまだしていません）。</p>
 <pre><code>git clone https://github.com/otiai10/utanuki.git
 cd utanuki
 cargo build --release --locked</code></pre></div></li>
-      <li><div><h3>準備する（最初に一度）</h3><p>ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。Mac は Core ML 対応版、ほかは CPU 版が入ります。NVIDIA GPU なら <code>--backend cuda</code> を付けます。準備の状態は <code>utanuki setup --check</code> で確かめられます（何も取得しません）。</p>
+      <li><div><h3 data-i18n="st.2h">準備する（最初に一度）</h3><p data-i18n="st.2p">ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。Mac は Core ML 対応版、ほかは CPU 版が入ります。NVIDIA GPU なら <code>--backend cuda</code> を付けます。準備の状態は <code>utanuki setup --check</code> で確かめられます（何も取得しません）。</p>
 <pre><code>./target/release/utanuki setup</code></pre></div></li>
-      <li><div><h3>分ける</h3><p><code>result/</code> に <code>vocals.wav</code> と <code>instrumental.wav</code> ができます。どのフォルダからでも動きます。</p>
+      <li><div><h3 data-i18n="st.3h">分ける</h3><p data-i18n="st.3p"><code>result/</code> に <code>vocals.wav</code> と <code>instrumental.wav</code> ができます。どのフォルダからでも動きます。</p>
 <pre><code>./target/release/utanuki song.wav -o result</code></pre></div></li>
     </ol>
-    <p class="caption">高精度のアンサンブルには、Leap Xe を手元で一度変換する手順が要ります（下のライセンスの項を参照）。変換がなければ Kim Vocal 2 だけで分離します。手順は <a href="https://github.com/otiai10/utanuki#readme">README</a> にあります。</p>
+    <p class="caption" data-i18n="st.c">高精度のアンサンブルには、Leap Xe を手元で一度変換する手順が要ります（下のライセンスの項を参照）。変換がなければ Kim Vocal 2 だけで分離します。手順は <a href="https://github.com/otiai10/utanuki#readme">README</a> にあります。</p>
   </section>
 
   <section id="releases" aria-labelledby="rl">
-    <h2 id="rl">リリース</h2>
+    <h2 id="rl" data-i18n="rel.h">リリース</h2>
     <ol class="releases" id="releaseList"></ol>
-    <p class="caption" style="margin-top:0"><a href="https://github.com/otiai10/utanuki/releases">すべてのリリースを GitHub で見る</a></p>
+    <p class="caption" style="margin-top:0"><a href="https://github.com/otiai10/utanuki/releases" data-i18n="rel.all">すべてのリリースを GitHub で見る</a></p>
   </section>
 
   <section id="credits" aria-labelledby="cr">
-    <h2 id="cr">モデルとライセンス</h2>
+    <h2 id="cr" data-i18n="cr.h">モデルとライセンス</h2>
     <div class="credits">
       <div class="credit"><div class="k">utanuki</div><div class="v">MIT License</div></div>
-      <div class="credit"><div class="k">Kim Vocal 2</div><div class="v">重み: <a href="https://huggingface.co/KimberleyJSN/melbandroformer">Kimberley Jensen</a>（MIT）。ONNX 変換と float16 重み: <a href="https://huggingface.co/audiojs/mel-roformer">audiojs/mel-roformer</a>（MIT）。</div></div>
-      <div class="credit"><div class="k">BS-RoFormer Leap Xe</div><div class="v">重み: <a href="https://huggingface.co/pcunwa/BS-Roformer-Leap">unwa (pcunwa)</a>。<span class="warn">利用条件の記載がないため、utanuki は配布も同梱もしません。</span>使う人が各自の環境で変換します。変換したファイルは公開しないでください。</div></div>
-      <div class="credit"><div class="k">モデル構造</div><div class="v"><a href="https://github.com/lucidrains/BS-RoFormer">lucidrains/BS-RoFormer</a>（MIT）</div></div>
-      <div class="credit"><div class="k">ライブラリ</div><div class="v">ONNX Runtime（Microsoft、MIT）、RustFFT、Symphonia ほか。各ライブラリのライセンスに従います。</div></div>
+      <div class="credit"><div class="k">Kim Vocal 2</div><div class="v" data-i18n="cr.kim">重み: <a href="https://huggingface.co/KimberleyJSN/melbandroformer">Kimberley Jensen</a>（MIT）。ONNX 変換と float16 重み: <a href="https://huggingface.co/audiojs/mel-roformer">audiojs/mel-roformer</a>（MIT）。</div></div>
+      <div class="credit"><div class="k">BS-RoFormer Leap Xe</div><div class="v" data-i18n="cr.leap">重み: <a href="https://huggingface.co/pcunwa/BS-Roformer-Leap">unwa (pcunwa)</a>。<span class="warn">利用条件の記載がないため、utanuki は配布も同梱もしません。</span>使う人が各自の環境で変換します。変換したファイルは公開しないでください。</div></div>
+      <div class="credit"><div class="k" data-i18n="cr.archk">モデル構造</div><div class="v"><a href="https://github.com/lucidrains/BS-RoFormer">lucidrains/BS-RoFormer</a>（MIT）</div></div>
+      <div class="credit"><div class="k" data-i18n="cr.libk">ライブラリ</div><div class="v" data-i18n="cr.lib">ONNX Runtime（Microsoft、MIT）、RustFFT、Symphonia ほか。各ライブラリのライセンスに従います。</div></div>
     </div>
-    <h3 style="margin-top:28px">引用</h3>
-    <p class="caption" style="margin-top:0">研究や作品で使うときは、元のモデルの論文を引用してください。</p>
+    <h3 style="margin-top:28px" data-i18n="cr.cite">引用</h3>
+    <p class="caption" style="margin-top:0" data-i18n="cr.citep">研究や作品で使うときは、元のモデルの論文を引用してください。</p>
     <div class="cite">
       <div>Ju-Chiang Wang, Wei-Tsung Lu, Minz Won. “Mel-Band RoFormer for Music Source Separation.” arXiv:2310.01809, 2023.</div>
       <div>Wei-Tsung Lu, Ju-Chiang Wang, Qiuqiang Kong, Yun-Ning Hung. “Music Source Separation with Band-Split RoPE Transformer.” arXiv:2309.02612, 2023.</div>
     </div>
   </section>
 
-  <div class="bye"><img src="mascot/bow.png" alt="お辞儀をするうたぬき" width="422" height="422"></div>
+  <div class="bye"><img src="mascot/bow.png" alt="お辞儀をするうたぬき" data-i18n-attr="alt:bye.alt" width="422" height="422"></div>
   <footer>
     <span>utanuki · MIT License</span>
     <a href="https://github.com/otiai10/utanuki">github.com/otiai10/utanuki</a>
@@ -368,29 +380,171 @@ cargo build --release --locked</code></pre></div></li>
   resetIdle();
 })();
 </script>
+<script type="application/json" id="i18n-en">
+{
+ "nav.accuracy": "Accuracy",
+ "nav.env": "Requirements",
+ "nav.start": "Usage",
+ "nav.releases": "Releases",
+ "nav.credits": "License",
+ "hero.lead": "Splits a song into vocals and accompaniment.\nEverything runs on the GPU of your own machine, and your audio is never uploaded anywhere.",
+ "hero.download": "Download",
+ "hero.build": "Build from source",
+ "hero.note": "A command-line tool for macOS (Apple Silicon), Linux (x86_64) and Windows (x86_64). The model is downloaded the first time you set up.",
+ "why.h": "Features",
+ "why.1h": "Fully local",
+ "why.1p": "Your audio never leaves your machine. Once the model is downloaded, it works offline.",
+ "why.2h": "Runs on the GPU",
+ "why.2p": "On a Mac it runs on Core ML. NVIDIA CUDA and Windows DirectML are supported too, but not yet verified on real hardware. Without a GPU, ask for the CPU explicitly and it runs there.",
+ "why.3h": "Accuracy first",
+ "why.3p": "It takes the time it takes and never trades accuracy for speed. By default, two models are combined as an ensemble.",
+ "acc.h": "Accuracy",
+ "acc.th1": "Method",
+ "acc.th2": "Vocals SDR",
+ "acc.r1": "Kim Vocal 2 only",
+ "acc.r2": "BS-RoFormer Leap Xe only",
+ "acc.r3": "Ensemble (Kim 0.15 + Leap Xe 0.85, default)",
+ "acc.c1": "Measured on 16 songs from MUSDB18-HQ, a 45-second excerpt of each, processed by utanuki itself (overlap 0.75, Core ML). The 0.15 weight was chosen on the same 16 songs, so the ensemble figure is somewhat optimistic. The details of the measurement are in [VALIDATION.md](https://github.com/otiai10/utanuki/blob/main/VALIDATION.md).",
+ "acc.c2": "Processing time, for reference: a 2 min 58 s song with the ensemble takes about 4 min 47 s on Core ML on Apple Silicon (from the second run on; measured at overlap 0.5, and about twice that at the default 0.75). The first run takes several more minutes to compile the model.",
+ "env.h": "Requirements",
+ "env.th1": "Environment",
+ "env.th2": "Status",
+ "env.th3": "How to get the runtime",
+ "env.e1": "macOS (Apple Silicon), Core ML",
+ "env.e2": "macOS, Linux (x86_64), CPU",
+ "env.e3": "Linux + NVIDIA GPU, CUDA",
+ "env.e4": "Windows (x86_64), DirectML",
+ "env.s1": "Verified on hardware, recommended",
+ "env.s2": "Verified on hardware",
+ "env.s3": "Not verified",
+ "env.i3": "`utanuki setup --backend cuda`. An NVIDIA driver, CUDA and cuDNN are also required.",
+ "env.i4": "Install a DirectML build from [the official ONNX Runtime site](https://onnxruntime.ai/docs/install/) and point to it with `--runtime` (`setup` cannot download it).",
+ "env.c1": "Memory, for reference (measured): processing a 2 min 58 s song with the ensemble peaked at about 4.2 GB on Core ML from the second run on, about 8.1 GB including the first-run compile, and about 5.9 GB on the CPU (measured on an Apple Silicon machine with 48 GB of memory). Machines with less memory have not been tried.",
+ "env.c2": "Disk: about 464 MB for the model. With Core ML on a Mac, the first-run compile result is cached, taking about 3.6 GB.",
+ "st.h": "Usage",
+ "st.1h": "Get it",
+ "st.1p": "Download the archive for your OS from [the latest release](https://github.com/otiai10/utanuki/releases/latest), or build with Rust (stable). If macOS blocks the download with \"the developer cannot be verified\", clear it with `xattr -d com.apple.quarantine utanuki` (the binaries are not signed yet).",
+ "st.2h": "Set up (once)",
+ "st.2p": "Downloads ONNX Runtime and Kim Vocal 2 (about 464 MB), verifying them against pinned SHA-256 hashes. Python is not used. A Mac gets the Core ML build and everything else the CPU build; with an NVIDIA GPU, add `--backend cuda`. You can check the state of your setup with `utanuki setup --check` (it downloads nothing).",
+ "st.3h": "Separate",
+ "st.3p": "`vocals.wav` and `instrumental.wav` are written to `result/`. It works from any folder.",
+ "st.c": "The high-accuracy ensemble needs a one-time conversion of Leap Xe on your own machine (see the license section below). Without it, only Kim Vocal 2 is used. The steps are in the [README](https://github.com/otiai10/utanuki#readme) (in Japanese).",
+ "rel.h": "Releases",
+ "rel.all": "See all releases on GitHub",
+ "cr.h": "Models and licenses",
+ "cr.kim": "Weights: [Kimberley Jensen](https://huggingface.co/KimberleyJSN/melbandroformer) (MIT). ONNX conversion and float16 weights: [audiojs/mel-roformer](https://huggingface.co/audiojs/mel-roformer) (MIT).",
+ "cr.leap": "Weights: [unwa (pcunwa)](https://huggingface.co/pcunwa/BS-Roformer-Leap). {{No terms of use are stated, so utanuki neither distributes nor bundles them.}} Each user converts them on their own machine. Please do not publish the converted files.",
+ "cr.archk": "Model architecture",
+ "cr.libk": "Libraries",
+ "cr.lib": "ONNX Runtime (Microsoft, MIT), RustFFT, Symphonia and others, each under its own license.",
+ "cr.cite": "Citation",
+ "cr.citep": "If you use it in research or creative work, please cite the original model papers.",
+ "nav.label": "On this page",
+ "split.label": "Diagram: a mixed song splits into vocals and accompaniment",
+ "tanuki.label": "Poke the tanuki",
+ "tanuki.alt": "A pixel-art tanuki wearing headphones, with a leaf on its head",
+ "bye.alt": "The tanuki taking a bow",
+ "title": "utanuki: split a song into vocals and accompaniment"
+}
+</script>
+<script>
+// Japanese is written in the HTML and is what you get without JavaScript. English lives in the table
+// above and replaces the text of every [data-i18n] element, built from DOM nodes (never innerHTML).
+// Strings may use `code`, [label](url), {{warning}} and a line break (\n). Language, in order: ?lang=ja|en,
+// the last choice (localStorage), the browser's language.
+(function () {
+  const root = document.documentElement;
+  const EN = JSON.parse(document.getElementById('i18n-en').textContent);
+  const attr = (el) => { const [name, key] = el.dataset.i18nAttr.split(':'); return [name, key]; };
+  const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
+  const TOKEN = /`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\{\{([^}]+)\}\}|\n/g;
+  const build = (str) => {
+    const frag = document.createDocumentFragment();
+    let last = 0, m;
+    TOKEN.lastIndex = 0;
+    while ((m = TOKEN.exec(str))) {
+      if (m.index > last) frag.appendChild(document.createTextNode(str.slice(last, m.index)));
+      if (m[1]) { const c = document.createElement('code'); c.textContent = m[1]; frag.appendChild(c); }
+      else if (m[2]) { const a = document.createElement('a'); a.textContent = m[2]; a.href = m[3]; frag.appendChild(a); }
+      else if (m[4]) { const w = document.createElement('span'); w.className = 'warn'; w.textContent = m[4]; frag.appendChild(w); }
+      else frag.appendChild(document.createElement('br'));
+      last = TOKEN.lastIndex;
+    }
+    if (last < str.length) frag.appendChild(document.createTextNode(str.slice(last)));
+    return frag;
+  };
+  // Remember the Japanese the page was written in, so switching back restores it exactly.
+  const nodes = [...document.querySelectorAll('[data-i18n]')];
+  nodes.forEach(el => { el._ja = [...el.childNodes].map(n => n.cloneNode(true)); });
+  const attrs = [...document.querySelectorAll('[data-i18n-attr]')];
+  attrs.forEach(el => { const [name] = attr(el); el._jaAttr = el.getAttribute(name); });
+  const jaTitle = document.title;
+
+  const apply = (lang) => {
+    const en = lang === 'en';
+    nodes.forEach(el => {
+      const key = el.dataset.i18n;
+      if (en && typeof EN[key] === 'string') el.replaceChildren(build(EN[key]));
+      else {
+        if (en) console.warn('utanuki i18n: no English for', key);
+        el.replaceChildren(...el._ja.map(n => n.cloneNode(true)));
+      }
+    });
+    attrs.forEach(el => {
+      const [name, key] = attr(el);
+      if (en && typeof EN[key] === 'string') el.setAttribute(name, EN[key]);
+      else { if (en) console.warn('utanuki i18n: no English for', key); el.setAttribute(name, el._jaAttr); }
+    });
+    document.title = en && EN.title ? EN.title : jaTitle;
+    root.lang = lang;
+    document.querySelectorAll('#lang button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+    document.dispatchEvent(new CustomEvent('langchange', { detail: lang }));
+  };
+
+  const fromQuery = () => { const v = new URLSearchParams(location.search).get('lang'); return v === 'ja' || v === 'en' ? v : null; };
+  const fromStore = () => { const v = safe(() => localStorage.getItem('utanuki-lang')); return v === 'ja' || v === 'en' ? v : null; };
+  const fromBrowser = () => ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase().startsWith('ja') ? 'ja' : 'en';
+  const initial = fromQuery() || fromStore() || fromBrowser();
+
+  const bar = document.getElementById('lang');
+  bar.hidden = false;
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('button[data-lang]');
+    if (!b) return;
+    safe(() => localStorage.setItem('utanuki-lang', b.dataset.lang));
+    safe(() => { const u = new URL(location.href); u.searchParams.set('lang', b.dataset.lang); history.replaceState(null, '', u); });
+    apply(b.dataset.lang);
+  });
+  root.lang = initial;  // the releases script reads this when it loads
+  apply(initial);
+})();
+</script>
 <script>
 // Release notes from releases.json (newest first, kept in this repo next to the page), in the
-// browser's language: Japanese for ja, English otherwise. Text only, never HTML.
+// page's language (see the script above): Japanese for ja, English otherwise. Text only, never HTML.
 (function () {
   const list = document.getElementById('releaseList');
-  const ja = (navigator.languages && navigator.languages[0] || navigator.language || '').toLowerCase().startsWith('ja');
-  const lang = ja ? 'ja' : 'en', other = ja ? 'en' : 'ja';
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  let releases = [];
+  const render = () => {
+    const lang = document.documentElement.lang === 'ja' ? 'ja' : 'en', other = lang === 'ja' ? 'en' : 'ja';
+    list.replaceChildren();
+    releases.slice(0, 5).forEach((r, i) => {
+      const notes = (r.notes && (r.notes[lang] || r.notes[other])) || [];
+      const li = el('li', 'release'), head = el('div', 'head');
+      const a = el('a', 'ver', r.version); a.href = 'https://github.com/otiai10/utanuki/releases/tag/' + encodeURIComponent(r.version);
+      head.appendChild(a);
+      if (i === 0) head.appendChild(el('span', 'tag ok', lang === 'ja' ? '最新' : 'Latest'));
+      if (r.date) head.appendChild(el('span', 'date', r.date));
+      li.appendChild(head);
+      if (notes.length) { const ul = el('ul'); ul.lang = r.notes[lang] ? lang : other; notes.forEach(t => ul.appendChild(el('li', '', t))); li.appendChild(ul); }
+      list.appendChild(li);
+    });
+  };
+  document.addEventListener('langchange', render);
   fetch('releases.json')
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
-    .then(releases => {
-      releases.slice(0, 5).forEach((r, i) => {
-        const notes = (r.notes && (r.notes[lang] || r.notes[other])) || [];
-        const li = el('li', 'release'), head = el('div', 'head');
-        const a = el('a', 'ver', r.version); a.href = 'https://github.com/otiai10/utanuki/releases/tag/' + encodeURIComponent(r.version);
-        head.appendChild(a);
-        if (i === 0) head.appendChild(el('span', 'tag ok', ja ? '最新' : 'Latest'));
-        if (r.date) head.appendChild(el('span', 'date', r.date));
-        li.appendChild(head);
-        if (notes.length) { const ul = el('ul'); ul.lang = r.notes[lang] ? lang : other; notes.forEach(t => ul.appendChild(el('li', '', t))); li.appendChild(ul); }
-        list.appendChild(li);
-      });
-    })
+    .then(data => { releases = data; render(); })
     .catch(() => {});
 })();
 </script>

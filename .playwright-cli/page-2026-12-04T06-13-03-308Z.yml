@@ -1,0 +1,223 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - link "utanuki" [ref=e4] [cursor=pointer]:
+      - /url: "#"
+    - navigation "On this page" [ref=e5]:
+      - link "Accuracy" [ref=e6] [cursor=pointer]:
+        - /url: "#accuracy"
+      - link "Requirements" [ref=e7] [cursor=pointer]:
+        - /url: "#env"
+      - link "Usage" [ref=e8] [cursor=pointer]:
+        - /url: "#start"
+      - link "Releases" [ref=e9] [cursor=pointer]:
+        - /url: "#releases"
+      - link "License" [ref=e10] [cursor=pointer]:
+        - /url: "#credits"
+      - link "GitHub" [ref=e11] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki
+    - group "Language" [ref=e12]:
+      - button "日本語" [ref=e13] [cursor=pointer]
+      - button "English" [pressed] [ref=e14] [cursor=pointer]
+  - generic [ref=e15]:
+    - generic [ref=e16]:
+      - generic [ref=e17]: vocal / instrumental separation
+      - heading "utanuki" [level=1] [ref=e18]
+      - paragraph [ref=e19]: Splits a song into vocals and accompaniment.Everything runs on the GPU of your own machine, and your audio is never uploaded anywhere.
+      - generic [ref=e20]:
+        - link "Download" [ref=e21] [cursor=pointer]:
+          - /url: https://github.com/otiai10/utanuki/releases/latest
+        - link "Build from source" [ref=e22] [cursor=pointer]:
+          - /url: "#start"
+      - paragraph [ref=e23]: A command-line tool for macOS (Apple Silicon), Linux (x86_64) and Windows (x86_64). The model is downloaded the first time you set up.
+    - button "Poke the tanuki" [ref=e25] [cursor=pointer]:
+      - img "A pixel-art tanuki wearing headphones, with a leaf on its head" [ref=e26]
+  - 'generic "Diagram: a mixed song splits into vocals and accompaniment" [ref=e27]':
+    - generic [ref=e28]: song.wav
+    - generic [aria-hidden] [ref=e103]: →
+    - generic [ref=e104]:
+      - generic [ref=e105]: vocals.wav
+      - generic [ref=e149]: instrumental.wav
+  - region "Features" [ref=e224]:
+    - heading "Features" [level=2] [ref=e225]
+    - generic [ref=e226]:
+      - generic [ref=e227]:
+        - generic [ref=e228]: "01"
+        - heading "Fully local" [level=3] [ref=e229]
+        - paragraph [ref=e230]: Your audio never leaves your machine. Once the model is downloaded, it works offline.
+      - generic [ref=e231]:
+        - generic [ref=e232]: "02"
+        - heading "Runs on the GPU" [level=3] [ref=e233]
+        - paragraph [ref=e234]: On a Mac it runs on Core ML. NVIDIA CUDA and Windows DirectML are supported too, but not yet verified on real hardware. Without a GPU, ask for the CPU explicitly and it runs there.
+      - generic [ref=e235]:
+        - generic [ref=e236]: "03"
+        - heading "Accuracy first" [level=3] [ref=e237]
+        - paragraph [ref=e238]: It takes the time it takes and never trades accuracy for speed. By default, two models are combined as an ensemble.
+  - region "Accuracy" [ref=e239]:
+    - heading "Accuracy" [level=2] [ref=e240]
+    - table [ref=e242]:
+      - rowgroup [ref=e243]:
+        - row [ref=e244]:
+          - columnheader "Method" [ref=e245]
+          - columnheader "Vocals SDR" [ref=e246]
+      - rowgroup [ref=e247]:
+        - row [ref=e248]:
+          - cell "Kim Vocal 2 only" [ref=e249]
+          - cell "12.09 dB" [ref=e250]
+        - row [ref=e251]:
+          - cell "BS-RoFormer Leap Xe only" [ref=e252]
+          - cell "13.30 dB" [ref=e253]
+        - row [ref=e254]:
+          - cell "Ensemble (Kim 0.15 + Leap Xe 0.85, default)" [ref=e255]
+          - cell "13.32 dB" [ref=e256]
+    - paragraph [ref=e257]:
+      - text: Measured on 16 songs from MUSDB18-HQ, a 45-second excerpt of each, processed by utanuki itself (overlap 0.75, Core ML). The 0.15 weight was chosen on the same 16 songs, so the ensemble figure is somewhat optimistic. The details of the measurement are in
+      - link "VALIDATION.md" [ref=e258] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki/blob/main/VALIDATION.md
+      - text: .
+    - paragraph [ref=e259]: "Processing time, for reference: a 2 min 58 s song with the ensemble takes about 4 min 47 s on Core ML on Apple Silicon (from the second run on; measured at overlap 0.5, and about twice that at the default 0.75). The first run takes several more minutes to compile the model."
+  - region "Requirements" [ref=e260]:
+    - heading "Requirements" [level=2] [ref=e261]
+    - table [ref=e263]:
+      - rowgroup [ref=e264]:
+        - row [ref=e265]:
+          - columnheader "Environment" [ref=e266]
+          - columnheader "Status" [ref=e267]
+          - columnheader "How to get the runtime" [ref=e268]
+      - rowgroup [ref=e269]:
+        - row [ref=e270]:
+          - cell "macOS (Apple Silicon), Core ML" [ref=e271]
+          - cell "Verified on hardware, recommended" [ref=e272]
+          - cell [ref=e274]:
+            - code [ref=e275]: utanuki setup
+        - row [ref=e276]:
+          - cell "macOS, Linux (x86_64), CPU" [ref=e277]
+          - cell "Verified on hardware" [ref=e278]
+          - cell [ref=e280]:
+            - code [ref=e281]: utanuki setup
+        - row [ref=e282]:
+          - cell "Linux + NVIDIA GPU, CUDA" [ref=e283]
+          - cell "Not verified" [ref=e284]
+          - cell [ref=e286]:
+            - code [ref=e287]: utanuki setup --backend cuda
+            - text: . An NVIDIA driver, CUDA and cuDNN are also required.
+        - row [ref=e288]:
+          - cell "Windows (x86_64), DirectML" [ref=e289]
+          - cell "Not verified" [ref=e290]
+          - cell [ref=e292]:
+            - text: Install a DirectML build from
+            - link "the official ONNX Runtime site" [ref=e293] [cursor=pointer]:
+              - /url: https://onnxruntime.ai/docs/install/
+            - text: and point to it with
+            - code [ref=e294]: "--runtime"
+            - text: (
+            - code [ref=e295]: setup
+            - text: cannot download it).
+    - paragraph [ref=e296]: "Memory, for reference (measured): processing a 2 min 58 s song with the ensemble peaked at about 4.2 GB on Core ML from the second run on, about 8.1 GB including the first-run compile, and about 5.9 GB on the CPU (measured on an Apple Silicon machine with 48 GB of memory). Machines with less memory have not been tried."
+    - paragraph [ref=e297]: "Disk: about 464 MB for the model. With Core ML on a Mac, the first-run compile result is cached, taking about 3.6 GB."
+  - region "Usage" [ref=e298]:
+    - heading "Usage" [level=2] [ref=e299]
+    - list [ref=e300]:
+      - listitem [ref=e301]:
+        - generic [ref=e302]:
+          - heading "Get it" [level=3] [ref=e303]
+          - paragraph [ref=e304]:
+            - text: Download the archive for your OS from
+            - link "the latest release" [ref=e305] [cursor=pointer]:
+              - /url: https://github.com/otiai10/utanuki/releases/latest
+            - text: ", or build with Rust (stable). If macOS blocks the download with \"the developer cannot be verified\", clear it with"
+            - code [ref=e306]: xattr -d com.apple.quarantine utanuki
+            - text: (the binaries are not signed yet).
+          - code [ref=e308]: git clone https://github.com/otiai10/utanuki.git cd utanuki cargo build --release --locked
+      - listitem [ref=e309]:
+        - generic [ref=e310]:
+          - heading "Set up (once)" [level=3] [ref=e311]
+          - paragraph [ref=e312]:
+            - text: Downloads ONNX Runtime and Kim Vocal 2 (about 464 MB), verifying them against pinned SHA-256 hashes. Python is not used. A Mac gets the Core ML build and everything else the CPU build; with an NVIDIA GPU, add
+            - code [ref=e313]: "--backend cuda"
+            - text: . You can check the state of your setup with
+            - code [ref=e314]: utanuki setup --check
+            - text: (it downloads nothing).
+          - code [ref=e316]: ./target/release/utanuki setup
+      - listitem [ref=e317]:
+        - generic [ref=e318]:
+          - heading "Separate" [level=3] [ref=e319]
+          - paragraph [ref=e320]:
+            - code [ref=e321]: vocals.wav
+            - text: and
+            - code [ref=e322]: instrumental.wav
+            - text: are written to
+            - code [ref=e323]: result/
+            - text: . It works from any folder.
+          - code [ref=e325]: ./target/release/utanuki song.wav -o result
+    - paragraph [ref=e326]:
+      - text: The high-accuracy ensemble needs a one-time conversion of Leap Xe on your own machine (see the license section below). Without it, only Kim Vocal 2 is used. The steps are in the
+      - link "README" [ref=e327] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki#readme
+      - text: (in Japanese).
+  - region "Releases" [ref=e328]:
+    - heading "Releases" [level=2] [ref=e329]
+    - list [ref=e330]:
+      - listitem [ref=e331]:
+        - generic [ref=e332]:
+          - link "v0.3.0" [ref=e333] [cursor=pointer]:
+            - /url: https://github.com/otiai10/utanuki/releases/tag/v0.3.0
+          - generic [ref=e334]: Latest
+          - generic [ref=e335]: 2026-12-04
+        - list [ref=e336]:
+          - listitem [ref=e337]: utanuki setup installs the runtime and models once, so utanuki works from any folder (ORT_DYLIB_PATH is no longer needed)
+          - listitem [ref=e338]: The runtime and models now live in .utanuki in your home folder on every OS. ORT_DYLIB_PATH and a models/ folder in the working directory still work
+          - listitem [ref=e339]: A Kim model that fails verification is now downloaded again instead of stopping
+      - listitem [ref=e340]:
+        - generic [ref=e341]:
+          - link "v0.2.0" [ref=e342] [cursor=pointer]:
+            - /url: https://github.com/otiai10/utanuki/releases/tag/v0.2.0
+          - generic [ref=e343]: 2026-12-03
+        - list [ref=e344]:
+          - listitem [ref=e345]: On Apple Silicon Macs, the whole model now runs on Core ML (GPU)
+          - listitem [ref=e346]: Renamed the tool to utanuki and split the separation engine from the command line
+          - listitem [ref=e347]: Published this site and started shipping the command-line version for macOS, Linux and Windows
+    - paragraph [ref=e348]:
+      - link "See all releases on GitHub" [ref=e349] [cursor=pointer]:
+        - /url: https://github.com/otiai10/utanuki/releases
+  - region "Models and licenses" [ref=e350]:
+    - heading "Models and licenses" [level=2] [ref=e351]
+    - generic [ref=e352]:
+      - generic [ref=e353]:
+        - generic [ref=e354]: utanuki
+        - generic [ref=e355]: MIT License
+      - generic [ref=e356]:
+        - generic [ref=e357]: Kim Vocal 2
+        - generic [ref=e358]:
+          - text: "Weights:"
+          - link "Kimberley Jensen" [ref=e359] [cursor=pointer]:
+            - /url: https://huggingface.co/KimberleyJSN/melbandroformer
+          - text: "(MIT). ONNX conversion and float16 weights:"
+          - link "audiojs/mel-roformer" [ref=e360] [cursor=pointer]:
+            - /url: https://huggingface.co/audiojs/mel-roformer
+          - text: (MIT).
+      - generic [ref=e361]:
+        - generic [ref=e362]: BS-RoFormer Leap Xe
+        - generic [ref=e363]:
+          - text: "Weights:"
+          - link "unwa (pcunwa)" [ref=e364] [cursor=pointer]:
+            - /url: https://huggingface.co/pcunwa/BS-Roformer-Leap
+          - text: . No terms of use are stated, so utanuki neither distributes nor bundles them. Each user converts them on their own machine. Please do not publish the converted files.
+      - generic [ref=e365]:
+        - generic [ref=e366]: Model architecture
+        - generic [ref=e367]:
+          - link "lucidrains/BS-RoFormer" [ref=e368] [cursor=pointer]:
+            - /url: https://github.com/lucidrains/BS-RoFormer
+          - text: （MIT）
+      - generic [ref=e369]:
+        - generic [ref=e370]: Libraries
+        - generic [ref=e371]: ONNX Runtime (Microsoft, MIT), RustFFT, Symphonia and others, each under its own license.
+    - heading "Citation" [level=3] [ref=e372]
+    - paragraph [ref=e373]: If you use it in research or creative work, please cite the original model papers.
+    - generic [ref=e374]:
+      - generic [ref=e375]: Ju-Chiang Wang, Wei-Tsung Lu, Minz Won. “Mel-Band RoFormer for Music Source Separation.” arXiv:2310.01809, 2023.
+      - generic [ref=e376]: Wei-Tsung Lu, Ju-Chiang Wang, Qiuqiang Kong, Yun-Ning Hung. “Music Source Separation with Band-Split RoPE Transformer.” arXiv:2309.02612, 2023.
+  - img "The tanuki taking a bow" [ref=e378]
+  - contentinfo [ref=e379]:
+    - generic [ref=e380]: utanuki · MIT License
+    - link "github.com/otiai10/utanuki" [ref=e381] [cursor=pointer]:
+      - /url: https://github.com/otiai10/utanuki
