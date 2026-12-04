@@ -7,7 +7,7 @@ use std::{
     sync::OnceLock,
     time::{Duration, Instant},
 };
-use utanuki_core::{Reporter, duration};
+use utanuki_core::{Lang, Reporter, duration};
 
 fn multi() -> &'static MultiProgress {
     static M: OnceLock<MultiProgress> = OnceLock::new();
@@ -41,6 +41,7 @@ fn spinner(msg: String) -> ProgressBar {
 
 /// Separation progress for one model, counted in graph runs (`steps` per chunk).
 struct Task {
+    lang: Lang,
     bar: ProgressBar,
     label: String,
     chunks: usize,
@@ -50,18 +51,20 @@ struct Task {
 }
 
 impl Task {
-    fn new(label: String, chunks: usize, steps: usize) -> Self {
+    fn new(lang: Lang, label: String, chunks: usize, steps: usize) -> Self {
         let bar = multi().add(ProgressBar::new((chunks * steps) as u64));
         bar.set_style(
-            ProgressStyle::with_template(
+            ProgressStyle::with_template(lang.pick(
+                "{prefix} [{bar:32}] {percent:>3}%  チャンク {msg}  経過 {elapsed}、残り約 {eta}",
                 "{prefix} [{bar:32}] {percent:>3}%  chunk {msg}  {elapsed} elapsed, ~{eta} left",
-            )
+            ))
             .expect("template")
             .progress_chars("=> "),
         );
         bar.set_prefix(label.clone());
         bar.set_message(format!("0/{chunks}"));
         Self {
+            lang,
             bar,
             label,
             chunks,
@@ -79,25 +82,26 @@ impl Task {
         if !interactive() {
             let elapsed = self.started.elapsed();
             let left = elapsed.mul_f64((self.chunks - self.done) as f64 / self.done as f64);
-            log(format!(
-                "{}: chunk {}/{} ({}%), {} elapsed, ~{} left",
-                self.label,
-                self.done,
-                self.chunks,
-                100 * self.done / self.chunks,
-                duration(elapsed),
-                duration(left)
+            let (label, done, chunks) = (&self.label, self.done, self.chunks);
+            let percent = 100 * done / chunks;
+            let (elapsed, left) = (duration(elapsed), duration(left));
+            log(self.lang.pick(
+                format!(
+                    "{label}: チャンク {done}/{chunks}（{percent}%）、経過 {elapsed}、残り約 {left}"
+                ),
+                format!(
+                    "{label}: chunk {done}/{chunks} ({percent}%), {elapsed} elapsed, ~{left} left"
+                ),
             ));
         }
     }
 
     fn finish(self) {
         self.bar.finish_and_clear();
-        log(format!(
-            "{}: separated {} chunks in {}",
-            self.label,
-            self.chunks,
-            duration(self.started.elapsed())
+        let (label, chunks, took) = (&self.label, self.chunks, duration(self.started.elapsed()));
+        log(self.lang.pick(
+            format!("{label}: {chunks} チャンクを {took} で分離しました"),
+            format!("{label}: separated {chunks} chunks in {took}"),
         ));
     }
 }
@@ -105,10 +109,20 @@ impl Task {
 /// Renders engine events on stderr: a spinner while loading, a bar with ETA while separating.
 #[derive(Default)]
 pub struct Terminal {
+    lang: Lang,
     spinner: RefCell<Option<ProgressBar>>,
     task: RefCell<Option<Task>>,
     /// The byte bar of the download in progress, and its label.
     download: RefCell<Option<(String, ProgressBar)>>,
+}
+
+impl Terminal {
+    pub fn new(lang: Lang) -> Self {
+        Self {
+            lang,
+            ..Self::default()
+        }
+    }
 }
 
 const MIB: u64 = 1024 * 1024;
@@ -129,7 +143,12 @@ impl Reporter for Terminal {
         }
     }
     fn start(&self, label: &str, chunks: usize, steps_per_chunk: usize) {
-        *self.task.borrow_mut() = Some(Task::new(label.to_string(), chunks, steps_per_chunk));
+        *self.task.borrow_mut() = Some(Task::new(
+            self.lang,
+            label.to_string(),
+            chunks,
+            steps_per_chunk,
+        ));
     }
     fn step(&self) {
         if let Some(t) = self.task.borrow().as_ref() {
@@ -154,9 +173,10 @@ impl Reporter for Terminal {
                 None => ProgressBar::no_length(),
             });
             bar.set_style(
-                ProgressStyle::with_template(
+                ProgressStyle::with_template(self.lang.pick(
+                    "{prefix} [{bar:32}] {bytes}/{total_bytes}  {bytes_per_sec}、残り約 {eta}",
                     "{prefix} [{bar:32}] {bytes}/{total_bytes}  {bytes_per_sec}, ~{eta} left",
-                )
+                ))
                 .expect("template")
                 .progress_chars("=> "),
             );
@@ -165,7 +185,11 @@ impl Reporter for Terminal {
         }
         let (_, bar) = slot.as_ref().expect("set above");
         if !interactive() && done / (64 * MIB) != bar.position() / (64 * MIB) {
-            log(format!("{label}: downloaded {} MiB", done / MIB));
+            let mib = done / MIB;
+            log(self.lang.pick(
+                format!("{label}: {mib} MiB ダウンロードしました"),
+                format!("{label}: downloaded {mib} MiB"),
+            ));
         }
         bar.set_position(done);
     }

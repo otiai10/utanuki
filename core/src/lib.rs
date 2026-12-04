@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod dsp;
+mod messages;
 pub mod model;
 mod onnx_rewrite;
 pub mod paths;
@@ -10,5 +11,6 @@ mod pipeline;
 mod report;
 pub mod runtime;
 
+pub use messages::Lang;
 pub use pipeline::{Options, Preset, separate};
 pub use report::{Reporter, duration};

@@ -1,7 +1,8 @@
 //! One separation run: audio file in, `vocals.wav` + `instrumental.wav` + `metadata.json` out.
 
 use crate::{
-    Reporter, audio, dsp,
+    Lang, Reporter, audio, dsp,
+    messages::Msg,
     model::{self, CoreMlUnits, Device},
 };
 use anyhow::{Result, ensure};
@@ -46,6 +47,8 @@ pub struct Options {
     /// Derived Core ML graph and compiled-model cache; defaults to `coreml/` next to the Kim model.
     pub coreml_dir: Option<PathBuf>,
     pub coreml_cache: bool,
+    /// Language of the errors and status lines.
+    pub lang: Lang,
 }
 
 /// Separate `input` into a new directory `output`, which must not exist yet.
@@ -56,29 +59,23 @@ pub fn separate(
     opts: &Options,
     reporter: &dyn Reporter,
 ) -> Result<()> {
-    ensure!(opts.threads > 0, "--threads must be positive");
-    ensure!(opts.gpu_id >= 0, "--gpu-id must be nonnegative");
+    let lang = opts.lang;
+    ensure!(opts.threads > 0, Msg::ThreadsPositive.text(lang));
+    ensure!(opts.gpu_id >= 0, Msg::GpuIdNonnegative.text(lang));
     ensure!(
         opts.overlap.is_finite() && (0.0..=0.875).contains(&opts.overlap),
-        "--overlap must be 0..=0.875"
+        Msg::OverlapRange.text(lang)
     );
-    ensure!(
-        !output.exists(),
-        "Output exists: {}; select a new directory",
-        output.display()
-    );
-    let original = audio::read(input)?;
+    ensure!(!output.exists(), Msg::OutputExists(output).text(lang));
+    let original = audio::read(input, lang)?;
     ensure!(
         opts.kim_weight.is_finite() && (0.0..=1.0).contains(&opts.kim_weight),
-        "--kim-weight must be 0..=1"
+        Msg::KimWeightRange.text(lang)
     );
     let preset = match opts.preset {
         Preset::Auto if opts.leapxe_model.is_dir() => Preset::Ensemble,
         Preset::Auto => {
-            reporter.log(&format!(
-                "Using Kim Vocal 2 only; {} not found (see scripts/convert-leapxe.py for the more accurate ensemble)",
-                opts.leapxe_model.display()
-            ));
+            reporter.log(&Msg::KimOnly(&opts.leapxe_model).text(lang));
             Preset::Kim
         }
         p => p,
@@ -97,9 +94,9 @@ pub fn separate(
     };
     // Validate input and models before loading any runtime/GPU resources.
     for (spec, path, _) in &models {
-        model::verify(spec, path)?;
+        model::verify(spec, path, lang)?;
     }
-    model::init(opts.runtime.as_deref())?;
+    model::init(opts.runtime.as_deref(), lang)?;
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -124,23 +121,28 @@ pub fn separate(
     if mixture.len() == 1 {
         mixture.push(mixture[0].clone());
     }
-    reporter.log(&format!(
-        "Input: {}, {} Hz, {} ch; {}",
-        crate::duration(std::time::Duration::from_secs_f64(
-            original.channels[0].len() as f64 / original.rate as f64
-        )),
-        original.rate,
-        original.channels.len(),
-        models
-            .iter()
-            .map(|(spec, _, w)| format!(
-                "{} x{w:.2} ({} chunks)",
-                spec.name,
-                dsp::chunk_count(mixture[0].len(), opts.overlap, spec.geometry)
-            ))
-            .collect::<Vec<_>>()
-            .join(" + ")
-    ));
+    reporter.log(
+        &Msg::Input {
+            duration: &crate::duration(std::time::Duration::from_secs_f64(
+                original.channels[0].len() as f64 / original.rate as f64,
+            )),
+            rate: original.rate,
+            channels: original.channels.len(),
+            models: &models
+                .iter()
+                .map(|(spec, _, w)| {
+                    Msg::InputModel {
+                        name: spec.name,
+                        weight: *w,
+                        chunks: dsp::chunk_count(mixture[0].len(), opts.overlap, spec.geometry),
+                    }
+                    .text(lang)
+                })
+                .collect::<Vec<_>>()
+                .join(" + "),
+        }
+        .text(lang),
+    );
     let started = Instant::now();
     let mut blended = vec![vec![0.0f32; mixture[0].len()]; 2];
     let mut reports = Vec::new();
@@ -152,14 +154,13 @@ pub fn separate(
         let load_started = Instant::now();
         let may_compile =
             cfg!(target_os = "macos") && matches!(opts.device, Device::Auto | Device::Coreml);
-        reporter.busy(&format!(
-            "{label}: loading{}",
-            if may_compile {
-                " (the first Core ML run compiles the model and can take minutes)"
-            } else {
-                ""
+        reporter.busy(
+            &Msg::Loading {
+                label: &label,
+                may_compile,
             }
-        ));
+            .text(lang),
+        );
         let runner = model::Runner::new(
             spec,
             path,
@@ -172,6 +173,7 @@ pub fn separate(
                 keep_traces: opts.profile,
                 coreml: &coreml,
                 reporter,
+                lang,
             },
         );
         reporter.idle();
@@ -179,10 +181,14 @@ pub fn separate(
         let selected = runner.device;
         device = selected;
         let load_seconds = load_started.elapsed().as_secs_f64();
-        reporter.log(&format!(
-            "{label}: ready on {} in {load_seconds:.1}s",
-            selected.label()
-        ));
+        reporter.log(
+            &Msg::Ready {
+                label: &label,
+                device: selected.label(),
+                seconds: load_seconds,
+            }
+            .text(lang),
+        );
         let model_started = Instant::now();
         reporter.start(
             &label,
@@ -212,7 +218,7 @@ pub fn separate(
             .sum::<u64>();
         ensure!(
             selected == Device::Cpu || gpu_nodes > 0,
-            "GPU provider selected but no GPU-provider nodes executed; no output saved. Try --device cpu explicitly"
+            Msg::NoGpuNodes.text(lang)
         );
         // Counts are trace events: a fused Core ML partition counts once per run, so also show time share.
         let total_us: f64 = provider_us.values().sum();
@@ -225,18 +231,21 @@ pub fn separate(
                 )
             })
             .collect();
-        reporter.log(&format!(
-            "{label}: executed provider events: {provider_nodes:?}; time share: {share:?}"
-        ));
+        reporter.log(
+            &Msg::ProviderEvents {
+                label: &label,
+                events: &format!("{provider_nodes:?}"),
+                share: &format!("{share:?}"),
+            }
+            .text(lang),
+        );
         reports.push(serde_json::json!({"model":spec.name,"model_sha256":spec.sha,"weight":weight,
             "chunk":spec.geometry.chunk,"stft_hop":spec.geometry.hop,"provider_selected":selected.label(),
             "provider_node_events":provider_nodes,"provider_duration_us":provider_us,
             "session_load_seconds":load_seconds,"separation_seconds":separation_seconds}));
     }
     if device == Device::Coreml {
-        reporter.log(
-            "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution.",
-        );
+        reporter.log(&Msg::CoreMlScheduling.text(lang));
     }
     let mut vocals: Vec<Vec<f32>> = blended
         .iter()
@@ -286,10 +295,12 @@ pub fn separate(
     {
         std::fs::rename(stage.path().join(file), output.join(file))?;
     }
-    reporter.log(&format!(
-        "Saved {} ({} total)",
-        output.display(),
-        crate::duration(started.elapsed())
-    ));
+    reporter.log(
+        &Msg::Saved {
+            output,
+            total: &crate::duration(started.elapsed()),
+        }
+        .text(lang),
+    );
     Ok(())
 }

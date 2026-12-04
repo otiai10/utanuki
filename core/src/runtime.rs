@@ -1,4 +1,4 @@
-use crate::Reporter;
+use crate::{Lang, Reporter, messages::Msg};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -71,7 +71,12 @@ pub fn installed(dir: &Path) -> Option<(PathBuf, String)> {
 
 /// Make `dir` hold the runtime for `backend`: keep it when it already does, otherwise download it
 /// and only then replace what was there. Returns the library and whether it was downloaded.
-pub fn ensure(backend: &str, dir: &Path, reporter: &dyn Reporter) -> Result<(PathBuf, bool)> {
+pub fn ensure(
+    backend: &str,
+    dir: &Path,
+    lang: Lang,
+    reporter: &dyn Reporter,
+) -> Result<(PathBuf, bool)> {
     if let Some((library, have)) = installed(dir) {
         if have == backend {
             return Ok((library, false));
@@ -81,7 +86,7 @@ pub fn ensure(backend: &str, dir: &Path, reporter: &dyn Reporter) -> Result<(Pat
     if fresh.exists() {
         std::fs::remove_dir_all(&fresh)?;
     }
-    download(backend, &fresh, reporter)?;
+    download(backend, &fresh, lang, reporter)?;
     if dir.exists() {
         std::fs::remove_dir_all(dir)?;
     }
@@ -91,27 +96,23 @@ pub fn ensure(backend: &str, dir: &Path, reporter: &dyn Reporter) -> Result<(Pat
 }
 
 /// Extract only the vendor's native libraries from a wheel; never install or run Python.
-fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<PathBuf> {
+fn download(backend: &str, output: &Path, lang: Lang, reporter: &dyn Reporter) -> Result<PathBuf> {
     ensure!(
         !output.exists(),
-        "Runtime destination exists: {}",
-        output.display()
+        Msg::RuntimeDestinationExists(output).text(lang)
     );
     let package = match backend {
         "cpu" | "coreml" => "onnxruntime",
         "cuda" => "onnxruntime-gpu",
-        "directml" => bail!(
-            "onnxruntime-directml 1.32.0 is not published on PyPI (its last release is 1.24.4). \
-             Install a DirectML build of ONNX Runtime manually and pass --runtime"
-        ),
-        _ => bail!("Choose cpu, coreml, cuda or directml"),
+        "directml" => bail!(Msg::DirectMlNotPublished.text(lang)),
+        _ => bail!(Msg::ChooseBackend.text(lang)),
     };
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "manylinux",
         ("linux", "aarch64") => "manylinux",
         ("macos", _) => "macosx",
         ("windows", "x86_64") => "win_amd64",
-        _ => bail!("Install a compatible ONNX Runtime manually for this platform"),
+        _ => bail!(Msg::UnsupportedPlatform.text(lang)),
     };
     let arch = match std::env::consts::ARCH {
         "x86_64" if platform == "macosx" => "universal2",
@@ -131,11 +132,20 @@ fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<Pat
             .error_for_status()?
             .text()?,
     )?;
-    let wheel=metadata["urls"].as_array().context("Missing wheel metadata")?.iter().find(|v|{
-        let name=v["filename"].as_str().unwrap_or("");
-        name.ends_with(".whl") && name.contains("cp312") && name.contains(platform) &&
-            (platform=="win_amd64" || name.contains(arch) || (platform=="macosx" && name.contains("universal2")))
-    }).context("No matching vendor runtime wheel at pinned version; use --runtime with a manually installed library")?;
+    let wheel = metadata["urls"]
+        .as_array()
+        .context("Missing wheel metadata")?
+        .iter()
+        .find(|v| {
+            let name = v["filename"].as_str().unwrap_or("");
+            name.ends_with(".whl")
+                && name.contains("cp312")
+                && name.contains(platform)
+                && (platform == "win_amd64"
+                    || name.contains(arch)
+                    || (platform == "macosx" && name.contains("universal2")))
+        })
+        .with_context(|| Msg::NoMatchingWheel.text(lang))?;
     let url = wheel["url"].as_str().context("Missing wheel URL")?;
     ensure!(
         url.starts_with("https://files.pythonhosted.org/"),
@@ -148,12 +158,10 @@ fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<Pat
         .iter()
         .find(|(name, _)| *name == filename)
         .map(|(_, sha)| *sha)
-        .with_context(|| {
-            format!("Wheel {filename} is not in the pinned list; use --runtime with a manually installed library")
-        })?;
+        .with_context(|| Msg::WheelNotPinned(filename).text(lang))?;
     ensure!(
         wheel["digests"]["sha256"].as_str() == Some(expected),
-        "Index digest for {filename} differs from the pinned digest"
+        Msg::IndexDigestDiffers(filename).text(lang)
     );
     let mut response = client.get(url).send()?.error_for_status()?;
     let total = response.content_length();
@@ -172,11 +180,11 @@ fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<Pat
         bytes += n as u64;
         reporter.download("ONNX Runtime", bytes, total);
     }
-    reporter.busy("Verifying and unpacking ONNX Runtime");
+    reporter.busy(&Msg::VerifyingRuntime.text(lang));
     let unpacked = (|| {
         ensure!(
             format!("{:x}", hash.finalize()) == expected,
-            "Runtime wheel checksum mismatch"
+            Msg::RuntimeChecksum.text(lang)
         );
         let mut zip = zip::ZipArchive::new(tmp)?;
         let parent = output
@@ -209,8 +217,7 @@ fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<Pat
                 std::io::copy(&mut entry, &mut dest)?;
             }
         }
-        let main = main
-            .context("Vendor package contains no standalone runtime library for this platform")?;
+        let main = main.with_context(|| Msg::NoStandaloneLibrary.text(lang))?;
         std::fs::write(
             stage.path().join("provenance.json"),
             serde_json::to_vec_pretty(
