@@ -1,8 +1,8 @@
 //! One separation run: audio file in, `vocals.wav` + `instrumental.wav` + `metadata.json` out.
 
 use crate::{
-    Lang, Reporter, audio, dsp,
-    messages::Msg,
+    Reporter, audio, dsp,
+    messages::Message,
     model::{self, CoreMlUnits, Device},
 };
 use anyhow::{Result, ensure};
@@ -47,8 +47,6 @@ pub struct Options {
     /// Derived Core ML graph and compiled-model cache; defaults to `coreml/` next to the Kim model.
     pub coreml_dir: Option<PathBuf>,
     pub coreml_cache: bool,
-    /// Language of the errors and status lines.
-    pub lang: Lang,
 }
 
 /// Separate `input` into a new directory `output`, which must not exist yet.
@@ -59,23 +57,22 @@ pub fn separate(
     opts: &Options,
     reporter: &dyn Reporter,
 ) -> Result<()> {
-    let lang = opts.lang;
-    ensure!(opts.threads > 0, Msg::ThreadsPositive.text(lang));
-    ensure!(opts.gpu_id >= 0, Msg::GpuIdNonnegative.text(lang));
+    ensure!(opts.threads > 0, Message::ThreadsPositive);
+    ensure!(opts.gpu_id >= 0, Message::GpuIdNonnegative);
     ensure!(
         opts.overlap.is_finite() && (0.0..=0.875).contains(&opts.overlap),
-        Msg::OverlapRange.text(lang)
+        Message::OverlapRange
     );
-    ensure!(!output.exists(), Msg::OutputExists(output).text(lang));
-    let original = audio::read(input, lang)?;
+    ensure!(!output.exists(), Message::OutputExists(output.into()));
+    let original = audio::read(input)?;
     ensure!(
         opts.kim_weight.is_finite() && (0.0..=1.0).contains(&opts.kim_weight),
-        Msg::KimWeightRange.text(lang)
+        Message::KimWeightRange
     );
     let preset = match opts.preset {
         Preset::Auto if opts.leapxe_model.is_dir() => Preset::Ensemble,
         Preset::Auto => {
-            reporter.log(&Msg::KimOnly(&opts.leapxe_model).text(lang));
+            reporter.log(&Message::KimOnly(opts.leapxe_model.clone()));
             Preset::Kim
         }
         p => p,
@@ -94,9 +91,9 @@ pub fn separate(
     };
     // Validate input and models before loading any runtime/GPU resources.
     for (spec, path, _) in &models {
-        model::verify(spec, path, lang)?;
+        model::verify(spec, path)?;
     }
-    model::init(opts.runtime.as_deref(), lang)?;
+    model::init(opts.runtime.as_deref())?;
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -121,28 +118,20 @@ pub fn separate(
     if mixture.len() == 1 {
         mixture.push(mixture[0].clone());
     }
-    reporter.log(
-        &Msg::Input {
-            duration: &crate::duration(std::time::Duration::from_secs_f64(
-                original.channels[0].len() as f64 / original.rate as f64,
-            )),
-            rate: original.rate,
-            channels: original.channels.len(),
-            models: &models
-                .iter()
-                .map(|(spec, _, w)| {
-                    Msg::InputModel {
-                        name: spec.name,
-                        weight: *w,
-                        chunks: dsp::chunk_count(mixture[0].len(), opts.overlap, spec.geometry),
-                    }
-                    .text(lang)
-                })
-                .collect::<Vec<_>>()
-                .join(" + "),
-        }
-        .text(lang),
-    );
+    reporter.log(&Message::Input {
+        duration: crate::duration(std::time::Duration::from_secs_f64(
+            original.channels[0].len() as f64 / original.rate as f64,
+        )),
+        rate: original.rate,
+        channels: original.channels.len(),
+        models: models
+            .iter()
+            .map(|(spec, _, w)| {
+                let chunks = dsp::chunk_count(mixture[0].len(), opts.overlap, spec.geometry);
+                (spec.name, *w, chunks)
+            })
+            .collect(),
+    });
     let started = Instant::now();
     let mut blended = vec![vec![0.0f32; mixture[0].len()]; 2];
     let mut reports = Vec::new();
@@ -154,13 +143,10 @@ pub fn separate(
         let load_started = Instant::now();
         let may_compile =
             cfg!(target_os = "macos") && matches!(opts.device, Device::Auto | Device::Coreml);
-        reporter.busy(
-            &Msg::Loading {
-                label: &label,
-                may_compile,
-            }
-            .text(lang),
-        );
+        reporter.busy(&Message::Loading {
+            label: label.clone(),
+            may_compile,
+        });
         let runner = model::Runner::new(
             spec,
             path,
@@ -173,7 +159,6 @@ pub fn separate(
                 keep_traces: opts.profile,
                 coreml: &coreml,
                 reporter,
-                lang,
             },
         );
         reporter.idle();
@@ -181,14 +166,11 @@ pub fn separate(
         let selected = runner.device;
         device = selected;
         let load_seconds = load_started.elapsed().as_secs_f64();
-        reporter.log(
-            &Msg::Ready {
-                label: &label,
-                device: selected.label(),
-                seconds: load_seconds,
-            }
-            .text(lang),
-        );
+        reporter.log(&Message::Ready {
+            label: label.clone(),
+            device: selected.label(),
+            seconds: load_seconds,
+        });
         let model_started = Instant::now();
         reporter.start(
             &label,
@@ -218,7 +200,7 @@ pub fn separate(
             .sum::<u64>();
         ensure!(
             selected == Device::Cpu || gpu_nodes > 0,
-            Msg::NoGpuNodes.text(lang)
+            Message::NoGpuNodes
         );
         // Counts are trace events: a fused Core ML partition counts once per run, so also show time share.
         let total_us: f64 = provider_us.values().sum();
@@ -231,21 +213,18 @@ pub fn separate(
                 )
             })
             .collect();
-        reporter.log(
-            &Msg::ProviderEvents {
-                label: &label,
-                events: &format!("{provider_nodes:?}"),
-                share: &format!("{share:?}"),
-            }
-            .text(lang),
-        );
+        reporter.log(&Message::ProviderEvents {
+            label: label.clone(),
+            events: format!("{provider_nodes:?}"),
+            share: format!("{share:?}"),
+        });
         reports.push(serde_json::json!({"model":spec.name,"model_sha256":spec.sha,"weight":weight,
             "chunk":spec.geometry.chunk,"stft_hop":spec.geometry.hop,"provider_selected":selected.label(),
             "provider_node_events":provider_nodes,"provider_duration_us":provider_us,
             "session_load_seconds":load_seconds,"separation_seconds":separation_seconds}));
     }
     if device == Device::Coreml {
-        reporter.log(&Msg::CoreMlScheduling.text(lang));
+        reporter.log(&Message::CoreMlScheduling);
     }
     let mut vocals: Vec<Vec<f32>> = blended
         .iter()
@@ -295,12 +274,9 @@ pub fn separate(
     {
         std::fs::rename(stage.path().join(file), output.join(file))?;
     }
-    reporter.log(
-        &Msg::Saved {
-            output,
-            total: &crate::duration(started.elapsed()),
-        }
-        .text(lang),
-    );
+    reporter.log(&Message::Saved {
+        output: output.into(),
+        total: crate::duration(started.elapsed()),
+    });
     Ok(())
 }

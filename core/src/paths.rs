@@ -1,13 +1,13 @@
 //! Where utanuki keeps what `utanuki setup` downloads: one directory per user, not per working
 //! directory, so `utanuki song.wav` works from anywhere once the machine is set up.
 
-use crate::{Lang, messages::Msg};
-use anyhow::{Context, Result};
+use crate::messages::{Explain, Message};
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 /// The data directory: `UTANUKI_HOME` when set, otherwise `.utanuki` in the home directory
 /// (`HOME`, or `USERPROFILE` on Windows) on every platform, so instructions need no per-OS paths.
-pub fn data_dir(lang: Lang) -> Result<PathBuf> {
+pub fn data_dir() -> Result<PathBuf> {
     let var = |name| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())
@@ -18,18 +18,18 @@ pub fn data_dir(lang: Lang) -> Result<PathBuf> {
     }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     Ok(var(home)
-        .with_context(|| Msg::HomeNotSet(home).text(lang))?
+        .explain(|| Message::HomeNotSet(home))?
         .join(".utanuki"))
 }
 
 /// Where `utanuki setup` puts the ONNX Runtime libraries.
-pub fn runtime_dir(lang: Lang) -> Result<PathBuf> {
-    Ok(data_dir(lang)?.join("runtime"))
+pub fn runtime_dir() -> Result<PathBuf> {
+    Ok(data_dir()?.join("runtime"))
 }
 
 /// Where the models live: `models/` in the data directory.
-pub fn models_dir(lang: Lang) -> Result<PathBuf> {
-    Ok(data_dir(lang)?.join("models"))
+pub fn models_dir() -> Result<PathBuf> {
+    Ok(data_dir()?.join("models"))
 }
 
 /// A model's default path. `models/<name>` in the working directory wins when it exists, so
@@ -40,6 +40,5 @@ pub fn model(name: &str) -> PathBuf {
     if local.exists() {
         return local;
     }
-    // The error is dropped here, so its language does not matter.
-    models_dir(Lang::En).map(|d| d.join(name)).unwrap_or(local)
+    models_dir().map(|d| d.join(name)).unwrap_or(local)
 }

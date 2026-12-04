@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use utanuki_core::{
-    Lang, Preset,
+    Lang, Preset, describe,
     model::{self, CoreMlUnits, Device},
     paths, runtime,
 };
@@ -84,9 +84,8 @@ enum Command {
     },
 }
 
-fn run() -> Result<()> {
+fn run(lang: Lang) -> Result<()> {
     let args = Cli::parse();
-    let lang = Lang::from_env();
     match args.command {
         Some(Command::Setup { backend, check }) => {
             return if check {
@@ -129,7 +128,6 @@ fn run() -> Result<()> {
             coreml_units: args.coreml_units,
             coreml_dir: args.coreml_dir,
             coreml_cache: !args.no_coreml_cache,
-            lang,
         },
         &progress::Terminal::new(lang),
     )
@@ -143,7 +141,7 @@ fn find_runtime(explicit: &Option<PathBuf>, lang: Lang) -> Option<(PathBuf, Stri
     if let Some(path) = std::env::var_os("ORT_DYLIB_PATH") {
         return Some((PathBuf::from(path), "ORT_DYLIB_PATH".into()));
     }
-    let (library, backend) = runtime::installed(&paths::runtime_dir(lang).ok()?)?;
+    let (library, backend) = runtime::installed(&paths::runtime_dir().ok()?)?;
     Some((
         library,
         lang.pick(
@@ -176,7 +174,7 @@ fn check_setup(
     println!(
         "{} {}",
         lang.pick("データの場所:", "Data directory:"),
-        paths::data_dir(lang)?.display()
+        paths::data_dir()?.display()
     );
     let runtime = find_runtime(explicit_runtime, lang);
     match &runtime {
@@ -219,7 +217,7 @@ fn check_setup(
     );
     match runtime {
         Some((path, _)) if path.is_file() => {
-            model::init(Some(&path), lang)?;
+            model::init(Some(&path))?;
             println!(
                 "{}",
                 lang.pick(
@@ -250,7 +248,7 @@ fn check_setup(
 }
 
 fn setup(backend: &str, lang: Lang) -> Result<()> {
-    let data = paths::data_dir(lang)?;
+    let data = paths::data_dir()?;
     println!(
         "{} {}",
         lang.pick("データの場所:", "Data directory:"),
@@ -288,8 +286,7 @@ fn setup(backend: &str, lang: Lang) -> Result<()> {
     };
     let (library, downloaded) = runtime::ensure(
         backend,
-        &paths::runtime_dir(lang)?,
-        lang,
+        &paths::runtime_dir()?,
         &progress::Terminal::new(lang),
     )?;
     println!(
@@ -301,12 +298,11 @@ fn setup(backend: &str, lang: Lang) -> Result<()> {
         },
         library.display()
     );
-    let models = paths::models_dir(lang)?;
+    let models = paths::models_dir()?;
     println!("{} Kim Vocal 2", lang.pick("モデル:", "Model:"));
     model::download(
         &model::KIM,
         &models.join("kim-vocal-2.onnx"),
-        lang,
         &progress::Terminal::new(lang),
     )?;
     let leapxe = models.join("leapxe");
@@ -327,8 +323,9 @@ fn setup(backend: &str, lang: Lang) -> Result<()> {
 }
 
 fn main() {
-    if let Err(e) = run() {
-        eprintln!("utanuki: {e:#}");
+    let lang = Lang::from_env();
+    if let Err(e) = run(lang) {
+        eprintln!("utanuki: {}", describe(&e, lang));
         std::process::exit(1);
     }
 }

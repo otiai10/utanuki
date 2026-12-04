@@ -6,7 +6,7 @@
 //! libraries and the OS append to an error.
 
 use crate::model::Spec;
-use std::path::Path;
+use std::{error::Error, fmt, path::PathBuf};
 
 /// The language of the messages a front end shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -46,10 +46,13 @@ impl Lang {
 }
 
 /// One message, with what it mentions.
-pub(crate) enum Msg<'a> {
+/// One message, with what it mentions. Shown in English by `Display`; [`Message::text`] picks the
+/// language. Errors carry it (see [`describe`]) and [`crate::Reporter`] receives it, so the front end
+/// chooses the language where it shows the message.
+pub enum Message {
     // Audio files.
-    OpenAudio(&'a Path),
-    ReadFormat(&'a Path),
+    OpenAudio(PathBuf),
+    ReadFormat(PathBuf),
     NoAudioTrack,
     DecodeAudio,
     MonoStereoOnly,
@@ -58,77 +61,73 @@ pub(crate) enum Msg<'a> {
     EmptyAudio,
     EmptyAudioOrRate,
     // The data directory.
-    HomeNotSet(&'a str),
+    HomeNotSet(&'static str),
     // Options and the run.
     ThreadsPositive,
     GpuIdNonnegative,
     OverlapRange,
     KimWeightRange,
-    OutputExists(&'a Path),
-    KimOnly(&'a Path),
-    InputModel {
-        name: &'a str,
-        weight: f32,
-        chunks: usize,
-    },
+    OutputExists(PathBuf),
+    KimOnly(PathBuf),
     Input {
-        duration: &'a str,
+        duration: String,
         rate: u32,
         channels: usize,
-        models: &'a str,
+        /// Each model's name, ensemble weight and chunk count.
+        models: Vec<(&'static str, f32, usize)>,
     },
     Loading {
-        label: &'a str,
+        label: String,
         may_compile: bool,
     },
     Ready {
-        label: &'a str,
-        device: &'a str,
+        label: String,
+        device: &'static str,
         seconds: f64,
     },
     NoGpuNodes,
     ProviderEvents {
-        label: &'a str,
-        events: &'a str,
-        share: &'a str,
+        label: String,
+        events: String,
+        share: String,
     },
     CoreMlScheduling,
     Saved {
-        output: &'a Path,
-        total: &'a str,
+        output: PathBuf,
+        total: String,
     },
     // Models.
-    OpenModel(&'a Spec, &'a Path),
-    ModelMismatch(&'a Spec, &'a Path),
-    ManifestMismatch(&'a Spec, &'a Path),
+    OpenModel(&'static Spec, PathBuf),
+    ModelMismatch(&'static Spec, PathBuf),
+    ManifestMismatch(&'static Spec, PathBuf),
     MalformedManifest,
-    UnexpectedManifestFiles(&'a Spec),
-    SplitFileMismatch(&'a Spec, &'a Path),
-    NotDownloadable(&'a Spec),
-    Verifying(&'a str),
+    UnexpectedManifestFiles(&'static Spec),
+    SplitFileMismatch(&'static Spec, PathBuf),
+    NotDownloadable(&'static Spec),
+    Verifying(&'static str),
     ModelCached,
-    ModelRedownload(&'a Spec, &'a Path),
-    ModelSaved(&'a Path),
-    PreparingCoreMl(&'a str),
+    ModelRedownload(&'static Spec, PathBuf),
+    ModelSaved(PathBuf),
+    PreparingCoreMl(&'static str),
     Selected {
-        name: &'a str,
-        requested: &'a str,
-        selected: &'a str,
+        name: &'static str,
+        requested: &'static str,
+        selected: &'static str,
     },
     StrictGpuNeedsGpu,
-    DeviceUnavailable(&'a str),
+    DeviceUnavailable(&'static str),
     CoreMlCacheDisabled,
-    LoadModel(&'a Path),
+    LoadModel(PathBuf),
     // The runtime.
     RuntimeNotFound,
-    RuntimeLibraryMissing(&'a Path),
-    RuntimeDestinationExists(&'a Path),
+    RuntimeLibraryMissing(PathBuf),
+    RuntimeDestinationExists(PathBuf),
     DirectMlNotPublished,
     ChooseBackend,
     UnsupportedPlatform,
     NoMatchingWheel,
-    WheelNotPinned(&'a str),
-    IndexDigestDiffers(&'a str),
+    WheelNotPinned(String),
+    IndexDigestDiffers(String),
     VerifyingRuntime,
     RuntimeChecksum,
     NoStandaloneLibrary,
@@ -144,9 +143,10 @@ fn how_to_get_ja(spec: &Spec) -> &'static str {
     }
 }
 
-impl Msg<'_> {
-    pub(crate) fn text(&self, lang: Lang) -> String {
-        use Msg::*;
+impl Message {
+    /// The message in `lang`.
+    pub fn text(&self, lang: Lang) -> String {
+        use Message::*;
         let (ja, en) = match self {
             OpenAudio(p) => (
                 format!("{} を開けません", p.display()),
@@ -215,23 +215,34 @@ impl Msg<'_> {
                     p.display()
                 ),
             ),
-            InputModel {
-                name,
-                weight,
-                chunks,
-            } => (
-                format!("{name} x{weight:.2}（{chunks} チャンク）"),
-                format!("{name} x{weight:.2} ({chunks} chunks)"),
-            ),
             Input {
                 duration,
                 rate,
                 channels,
                 models,
-            } => (
-                format!("入力: {duration}、{rate} Hz、{channels} ch。{models}"),
-                format!("Input: {duration}, {rate} Hz, {channels} ch; {models}"),
-            ),
+            } => {
+                let list = |each: fn(&str, f32, usize) -> String| {
+                    models
+                        .iter()
+                        .map(|&(name, weight, chunks)| each(name, weight, chunks))
+                        .collect::<Vec<_>>()
+                        .join(" + ")
+                };
+                (
+                    format!(
+                        "入力: {duration}、{rate} Hz、{channels} ch。{}",
+                        list(|name, weight, chunks| format!(
+                            "{name} x{weight:.2}（{chunks} チャンク）"
+                        ))
+                    ),
+                    format!(
+                        "Input: {duration}, {rate} Hz, {channels} ch; {}",
+                        list(|name, weight, chunks| format!(
+                            "{name} x{weight:.2} ({chunks} chunks)"
+                        ))
+                    ),
+                )
+            }
             Loading { label, may_compile } => (
                 format!(
                     "{label}: 読み込み中{}",
@@ -442,6 +453,88 @@ impl Msg<'_> {
     }
 }
 
+impl fmt::Display for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text(Lang::En))
+    }
+}
+
+impl fmt::Debug for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Message({self})")
+    }
+}
+
+impl Error for Message {}
+
+/// A [`Message`] explaining the error under it. anyhow's `context` would hide the message from
+/// [`describe`] (a context layer cannot be downcast from the error chain), so the engine wraps
+/// errors in this instead; it shows only the message and leaves the cause to the chain.
+#[derive(Debug)]
+pub(crate) struct Explained {
+    message: Message,
+    source: Option<anyhow::Error>,
+}
+
+impl fmt::Display for Explained {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message.fmt(f)
+    }
+}
+
+impl Error for Explained {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        // `as_ref` is the error itself, not an anyhow wrapper, so `describe` can downcast it.
+        self.source.as_ref().map(|e| e.as_ref() as _)
+    }
+}
+
+/// `explain` is to [`Explained`] what `with_context` is to anyhow's context.
+pub(crate) trait Explain<T> {
+    fn explain(self, message: impl FnOnce() -> Message) -> anyhow::Result<T>;
+}
+
+impl<T, E: Into<anyhow::Error>> Explain<T> for Result<T, E> {
+    fn explain(self, message: impl FnOnce() -> Message) -> anyhow::Result<T> {
+        self.map_err(|e| {
+            Explained {
+                message: message(),
+                source: Some(e.into()),
+            }
+            .into()
+        })
+    }
+}
+
+impl<T> Explain<T> for Option<T> {
+    fn explain(self, message: impl FnOnce() -> Message) -> anyhow::Result<T> {
+        self.ok_or_else(|| {
+            Explained {
+                message: message(),
+                source: None,
+            }
+            .into()
+        })
+    }
+}
+
+/// An error as `{e:#}` shows it (each cause after `: `), with the engine's messages in `lang`.
+/// What libraries and the OS say stays as they wrote it.
+pub fn describe(err: &anyhow::Error, lang: Lang) -> String {
+    err.chain()
+        .map(|e| {
+            if let Some(m) = e.downcast_ref::<Message>() {
+                m.text(lang)
+            } else if let Some(x) = e.downcast_ref::<Explained>() {
+                x.message.text(lang)
+            } else {
+                e.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,12 +562,12 @@ mod tests {
     }
 
     /// One of every message.
-    fn every_message() -> Vec<Msg<'static>> {
-        use Msg::*;
-        let p = Path::new("song.wav");
+    fn every_message() -> Vec<Message> {
+        use Message::*;
+        let p = || PathBuf::from("song.wav");
         vec![
-            OpenAudio(p),
-            ReadFormat(p),
+            OpenAudio(p()),
+            ReadFormat(p()),
             NoAudioTrack,
             DecodeAudio,
             MonoStereoOnly,
@@ -487,51 +580,46 @@ mod tests {
             GpuIdNonnegative,
             OverlapRange,
             KimWeightRange,
-            OutputExists(p),
-            KimOnly(p),
-            InputModel {
-                name: "Kim Vocal 2",
-                weight: 1.0,
-                chunks: 3,
-            },
+            OutputExists(p()),
+            KimOnly(p()),
             Input {
-                duration: "3m05s",
+                duration: "3m05s".into(),
                 rate: 44100,
                 channels: 2,
-                models: "Kim Vocal 2 x1.00 (3 chunks)",
+                models: vec![("Kim Vocal 2", 0.15, 3), ("BS-RoFormer Leap Xe", 0.85, 2)],
             },
             Loading {
-                label: "[1/1] Kim Vocal 2",
+                label: "[1/1] Kim Vocal 2".into(),
                 may_compile: true,
             },
             Ready {
-                label: "[1/1] Kim Vocal 2",
+                label: "[1/1] Kim Vocal 2".into(),
                 device: "coreml",
                 seconds: 1.5,
             },
             NoGpuNodes,
             ProviderEvents {
-                label: "[1/1] Kim Vocal 2",
-                events: "{}",
-                share: "{}",
+                label: "[1/1] Kim Vocal 2".into(),
+                events: "{}".into(),
+                share: "{}".into(),
             },
             CoreMlScheduling,
             Saved {
-                output: p,
-                total: "42s",
+                output: p(),
+                total: "42s".into(),
             },
-            OpenModel(&KIM, p),
-            OpenModel(&LEAPXE, p),
-            ModelMismatch(&KIM, p),
-            ManifestMismatch(&LEAPXE, p),
+            OpenModel(&KIM, p()),
+            OpenModel(&LEAPXE, p()),
+            ModelMismatch(&KIM, p()),
+            ManifestMismatch(&LEAPXE, p()),
             MalformedManifest,
             UnexpectedManifestFiles(&LEAPXE),
-            SplitFileMismatch(&LEAPXE, p),
+            SplitFileMismatch(&LEAPXE, p()),
             NotDownloadable(&LEAPXE),
             Verifying("Kim Vocal 2"),
             ModelCached,
-            ModelRedownload(&KIM, p),
-            ModelSaved(p),
+            ModelRedownload(&KIM, p()),
+            ModelSaved(p()),
             PreparingCoreMl("Kim Vocal 2"),
             Selected {
                 name: "Kim Vocal 2",
@@ -541,16 +629,16 @@ mod tests {
             StrictGpuNeedsGpu,
             DeviceUnavailable("cuda"),
             CoreMlCacheDisabled,
-            LoadModel(p),
+            LoadModel(p()),
             RuntimeNotFound,
-            RuntimeLibraryMissing(p),
-            RuntimeDestinationExists(p),
+            RuntimeLibraryMissing(p()),
+            RuntimeDestinationExists(p()),
             DirectMlNotPublished,
             ChooseBackend,
             UnsupportedPlatform,
             NoMatchingWheel,
-            WheelNotPinned("x.whl"),
-            IndexDigestDiffers("x.whl"),
+            WheelNotPinned("x.whl".into()),
+            IndexDigestDiffers("x.whl".into()),
             VerifyingRuntime,
             RuntimeChecksum,
             NoStandaloneLibrary,
@@ -574,6 +662,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn describe_finds_messages_at_every_depth_of_the_chain() {
+        use anyhow::Context;
+        let os = || std::io::Error::new(std::io::ErrorKind::NotFound, "os says no");
+        // An explained OS error, explained again, with an English-only context on top.
+        let inner: anyhow::Result<()> =
+            Err(os()).explain(|| Message::OpenAudio(PathBuf::from("a.wav")));
+        let err = inner
+            .explain(|| Message::ReadFormat(PathBuf::from("a.wav")))
+            .context("internal detail")
+            .unwrap_err();
+        assert_eq!(
+            describe(&err, Lang::Ja),
+            "internal detail: a.wav の音声の形式を読み取れません: a.wav を開けません: os says no"
+        );
+        // English is exactly what anyhow shows.
+        assert_eq!(describe(&err, Lang::En), format!("{err:#}"));
+        // A message raised on its own (bail!, ensure!) and a missing value.
+        let err = anyhow::Error::from(Message::ThreadsPositive);
+        assert_eq!(
+            describe(&err, Lang::Ja),
+            "--threads は 1 以上にしてください"
+        );
+        let err = None::<()>.explain(|| Message::NoAudioTrack).unwrap_err();
+        assert_eq!(describe(&err, Lang::Ja), "音声のトラックがありません");
+        assert_eq!(format!("{err:#}"), "No audio track");
     }
 
     #[test]

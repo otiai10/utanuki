@@ -7,7 +7,7 @@ use std::{
     sync::OnceLock,
     time::{Duration, Instant},
 };
-use utanuki_core::{Lang, Reporter, duration};
+use utanuki_core::{Lang, Message, Reporter, duration};
 
 fn multi() -> &'static MultiProgress {
     static M: OnceLock<MultiProgress> = OnceLock::new();
@@ -128,14 +128,14 @@ impl Terminal {
 const MIB: u64 = 1024 * 1024;
 
 impl Reporter for Terminal {
-    fn log(&self, msg: &str) {
-        log(msg);
+    fn log(&self, msg: &Message) {
+        log(msg.text(self.lang));
     }
-    fn busy(&self, msg: &str) {
+    fn busy(&self, msg: &Message) {
         if let Some((_, bar)) = self.download.borrow_mut().take() {
             bar.finish_and_clear();
         }
-        *self.spinner.borrow_mut() = Some(spinner(msg.to_string()));
+        *self.spinner.borrow_mut() = Some(spinner(msg.text(self.lang)));
     }
     fn idle(&self) {
         if let Some(s) = self.spinner.borrow_mut().take() {

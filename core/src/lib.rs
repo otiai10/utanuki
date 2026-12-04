@@ -11,6 +11,6 @@ mod pipeline;
 mod report;
 pub mod runtime;
 
-pub use messages::Lang;
+pub use messages::{Lang, Message, describe};
 pub use pipeline::{Options, Preset, separate};
 pub use report::{Reporter, duration};

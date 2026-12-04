@@ -143,6 +143,17 @@ fn errors_follow_a_japanese_locale() {
     let err = String::from_utf8_lossy(&r.stderr);
     assert!(err.contains("SHA-256 が"), "{err}");
     assert!(err.contains("utanuki setup"), "{err}");
+
+    // A message that explains an OS error, deeper in the chain.
+    let r = in_locale("ja_JP.UTF-8")
+        .arg(&song)
+        .args(["--preset", "kim", "--model"])
+        .arg(dir.path().join("missing.onnx"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(err.contains("のモデル"), "{err}");
+    assert!(err.contains("を開けません"), "{err}");
 }
 #[test]
 fn lc_all_wins_over_lang() {

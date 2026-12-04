@@ -1,4 +1,7 @@
-use crate::{Lang, Reporter, messages::Msg};
+use crate::{
+    Reporter,
+    messages::{Explain, Message},
+};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -71,12 +74,7 @@ pub fn installed(dir: &Path) -> Option<(PathBuf, String)> {
 
 /// Make `dir` hold the runtime for `backend`: keep it when it already does, otherwise download it
 /// and only then replace what was there. Returns the library and whether it was downloaded.
-pub fn ensure(
-    backend: &str,
-    dir: &Path,
-    lang: Lang,
-    reporter: &dyn Reporter,
-) -> Result<(PathBuf, bool)> {
+pub fn ensure(backend: &str, dir: &Path, reporter: &dyn Reporter) -> Result<(PathBuf, bool)> {
     if let Some((library, have)) = installed(dir) {
         if have == backend {
             return Ok((library, false));
@@ -86,7 +84,7 @@ pub fn ensure(
     if fresh.exists() {
         std::fs::remove_dir_all(&fresh)?;
     }
-    download(backend, &fresh, lang, reporter)?;
+    download(backend, &fresh, reporter)?;
     if dir.exists() {
         std::fs::remove_dir_all(dir)?;
     }
@@ -96,23 +94,23 @@ pub fn ensure(
 }
 
 /// Extract only the vendor's native libraries from a wheel; never install or run Python.
-fn download(backend: &str, output: &Path, lang: Lang, reporter: &dyn Reporter) -> Result<PathBuf> {
+fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<PathBuf> {
     ensure!(
         !output.exists(),
-        Msg::RuntimeDestinationExists(output).text(lang)
+        Message::RuntimeDestinationExists(output.into())
     );
     let package = match backend {
         "cpu" | "coreml" => "onnxruntime",
         "cuda" => "onnxruntime-gpu",
-        "directml" => bail!(Msg::DirectMlNotPublished.text(lang)),
-        _ => bail!(Msg::ChooseBackend.text(lang)),
+        "directml" => bail!(Message::DirectMlNotPublished),
+        _ => bail!(Message::ChooseBackend),
     };
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "manylinux",
         ("linux", "aarch64") => "manylinux",
         ("macos", _) => "macosx",
         ("windows", "x86_64") => "win_amd64",
-        _ => bail!(Msg::UnsupportedPlatform.text(lang)),
+        _ => bail!(Message::UnsupportedPlatform),
     };
     let arch = match std::env::consts::ARCH {
         "x86_64" if platform == "macosx" => "universal2",
@@ -145,7 +143,7 @@ fn download(backend: &str, output: &Path, lang: Lang, reporter: &dyn Reporter) -
                     || name.contains(arch)
                     || (platform == "macosx" && name.contains("universal2")))
         })
-        .with_context(|| Msg::NoMatchingWheel.text(lang))?;
+        .explain(|| Message::NoMatchingWheel)?;
     let url = wheel["url"].as_str().context("Missing wheel URL")?;
     ensure!(
         url.starts_with("https://files.pythonhosted.org/"),
@@ -158,10 +156,10 @@ fn download(backend: &str, output: &Path, lang: Lang, reporter: &dyn Reporter) -
         .iter()
         .find(|(name, _)| *name == filename)
         .map(|(_, sha)| *sha)
-        .with_context(|| Msg::WheelNotPinned(filename).text(lang))?;
+        .explain(|| Message::WheelNotPinned(filename.into()))?;
     ensure!(
         wheel["digests"]["sha256"].as_str() == Some(expected),
-        Msg::IndexDigestDiffers(filename).text(lang)
+        Message::IndexDigestDiffers(filename.into())
     );
     let mut response = client.get(url).send()?.error_for_status()?;
     let total = response.content_length();
@@ -180,11 +178,11 @@ fn download(backend: &str, output: &Path, lang: Lang, reporter: &dyn Reporter) -
         bytes += n as u64;
         reporter.download("ONNX Runtime", bytes, total);
     }
-    reporter.busy(&Msg::VerifyingRuntime.text(lang));
+    reporter.busy(&Message::VerifyingRuntime);
     let unpacked = (|| {
         ensure!(
             format!("{:x}", hash.finalize()) == expected,
-            Msg::RuntimeChecksum.text(lang)
+            Message::RuntimeChecksum
         );
         let mut zip = zip::ZipArchive::new(tmp)?;
         let parent = output
@@ -217,7 +215,7 @@ fn download(backend: &str, output: &Path, lang: Lang, reporter: &dyn Reporter) -
                 std::io::copy(&mut entry, &mut dest)?;
             }
         }
-        let main = main.with_context(|| Msg::NoStandaloneLibrary.text(lang))?;
+        let main = main.explain(|| Message::NoStandaloneLibrary)?;
         std::fs::write(
             stage.path().join("provenance.json"),
             serde_json::to_vec_pretty(
