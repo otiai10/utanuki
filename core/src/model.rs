@@ -52,7 +52,7 @@ pub const KIM: Spec = Spec {
     url: Some(
         "https://huggingface.co/audiojs/mel-roformer/resolve/c1aba02c00a0bee852d6754fe6ede8164f90a4b3/mel-roformer.fp16.onnx",
     ),
-    how_to_get: "run `utanuki setup` to download it (or `utanuki download-model --output <path>` for another location)",
+    how_to_get: "run `utanuki setup` to download it (or set UTANUKI_HOME, or pass --model, to use another location)",
     sha: "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
     layout: Layout::Single {
         coreml_sha: "f952dd64aee566e92b013d23a0dcb258201c11e70d0955e4a604ad83dd5a2871",

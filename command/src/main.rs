@@ -13,7 +13,8 @@ use utanuki_core::{
 #[command(
     name = "utanuki",
     version,
-    about = "Local Rust vocal/instrumental separation"
+    about = "Local Rust vocal/instrumental separation",
+    disable_help_subcommand = true
 )]
 struct Cli {
     #[command(subcommand)]
@@ -76,55 +77,22 @@ enum Command {
         /// Which runtime to install. `auto` is coreml on macOS and cpu elsewhere.
         #[arg(long, default_value = "auto", value_parser = ["auto", "cpu", "coreml", "cuda", "directml"])]
         backend: String,
-    },
-    /// Download native ONNX Runtime libraries only; no Python installation.
-    DownloadRuntime {
-        #[arg(long, default_value="cpu", value_parser=["cpu","coreml","cuda","directml"])]
-        backend: String,
-        #[arg(long, default_value = "runtime")]
-        output: PathBuf,
-    },
-    /// Download and SHA-256-verify the pinned Kim Vocal 2 ONNX model (~464 MB).
-    DownloadModel {
-        #[arg(long, default_value = "models/kim-vocal-2.onnx")]
-        output: PathBuf,
-    },
-    /// List providers compiled into the supplied runtime (not proof of working hardware).
-    Devices {
+        /// Download nothing: show where the runtime and models are, where the runtime was found,
+        /// and which backends it offers.
         #[arg(long)]
-        runtime: Option<PathBuf>,
+        check: bool,
     },
 }
 
 fn run() -> Result<()> {
     let args = Cli::parse();
     match args.command {
-        Some(Command::Setup { backend }) => return setup(&backend),
-        Some(Command::DownloadRuntime { backend, output }) => {
-            let path = runtime::download(&backend, &output, &progress::Terminal::default())?;
-            println!(
-                "Runtime ready: {}\nUse --runtime \"{}\" or set ORT_DYLIB_PATH",
-                path.display(),
-                path.display()
-            );
-            return Ok(());
-        }
-        Some(Command::DownloadModel { output }) => {
-            return model::download(&model::KIM, &output, &progress::Terminal::default());
-        }
-        Some(Command::Devices { runtime }) => {
-            model::init(runtime.as_deref())?;
-            for (name, available) in model::available() {
-                println!(
-                    "{name}: {}",
-                    if available {
-                        "available in runtime"
-                    } else {
-                        "unavailable"
-                    }
-                );
-            }
-            return Ok(());
+        Some(Command::Setup { backend, check }) => {
+            return if check {
+                check_setup(&args.runtime, &args.model, &args.leapxe_model)
+            } else {
+                setup(&backend)
+            };
         }
         None => {}
     }
@@ -158,6 +126,76 @@ fn run() -> Result<()> {
         },
         &progress::Terminal::default(),
     )
+}
+
+/// Where the runtime came from, in the order `model::init` looks.
+fn find_runtime(explicit: &Option<PathBuf>) -> Option<(PathBuf, String)> {
+    if let Some(path) = explicit {
+        return Some((path.clone(), "--runtime".into()));
+    }
+    if let Some(path) = std::env::var_os("ORT_DYLIB_PATH") {
+        return Some((PathBuf::from(path), "ORT_DYLIB_PATH".into()));
+    }
+    let (library, backend) = runtime::installed(&paths::runtime_dir().ok()?)?;
+    Some((
+        library,
+        format!("installed by `utanuki setup`, backend {backend}"),
+    ))
+}
+
+fn found(exists: bool) -> &'static str {
+    if exists { "found" } else { "not found" }
+}
+
+/// `utanuki setup --check`: report the state of this machine without downloading anything.
+fn check_setup(
+    explicit_runtime: &Option<PathBuf>,
+    model: &Option<PathBuf>,
+    leapxe: &Option<PathBuf>,
+) -> Result<()> {
+    println!("Data directory: {}", paths::data_dir()?.display());
+    let runtime = find_runtime(explicit_runtime);
+    match &runtime {
+        Some((path, source)) => println!(
+            "Runtime: {} ({}; {})",
+            path.display(),
+            source,
+            found(path.is_file())
+        ),
+        None => println!("Runtime: not found (run `utanuki setup`)"),
+    }
+    let kim = model
+        .clone()
+        .unwrap_or_else(|| paths::model("kim-vocal-2.onnx"));
+    println!(
+        "Model, Kim Vocal 2: {} ({})",
+        kim.display(),
+        found(kim.is_file())
+    );
+    let leapxe = leapxe.clone().unwrap_or_else(|| paths::model("leapxe"));
+    println!(
+        "Model, Leap Xe (optional): {} ({})",
+        leapxe.display(),
+        found(leapxe.is_dir())
+    );
+    match runtime {
+        Some((path, _)) if path.is_file() => {
+            model::init(Some(&path))?;
+            println!("Backends in this runtime (not proof of working hardware):");
+            for (name, available) in model::available() {
+                println!(
+                    "  {name}: {}",
+                    if available {
+                        "available"
+                    } else {
+                        "unavailable"
+                    }
+                );
+            }
+        }
+        _ => println!("Backends: unknown until a runtime is found"),
+    }
+    Ok(())
 }
 
 fn setup(backend: &str) -> Result<()> {

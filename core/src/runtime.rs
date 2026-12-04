@@ -60,7 +60,7 @@ pub fn auto_backend() -> &'static str {
     }
 }
 
-/// The runtime library installed in `dir` by [`download`], and the backend it was set up for.
+/// The runtime library installed in `dir` by [`ensure`], and the backend it was set up for.
 pub fn installed(dir: &Path) -> Option<(PathBuf, String)> {
     let provenance: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("provenance.json")).ok()?).ok()?;
@@ -91,7 +91,7 @@ pub fn ensure(backend: &str, dir: &Path, reporter: &dyn Reporter) -> Result<(Pat
 }
 
 /// Extract only the vendor's native libraries from a wheel; never install or run Python.
-pub fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<PathBuf> {
+fn download(backend: &str, output: &Path, reporter: &dyn Reporter) -> Result<PathBuf> {
     ensure!(
         !output.exists(),
         "Runtime destination exists: {}",
