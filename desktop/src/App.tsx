@@ -349,6 +349,14 @@ export default function App() {
     );
   }
 
+  // At the end of the settings row, or alone before setup. In the row it is not part of the
+  // button's name; the settings view says the version too.
+  const versionLabel = version && (
+    <small className="version" aria-hidden={ready || undefined}>
+      v{version}
+    </small>
+  );
+
   return (
     <div className="app">
       <aside>
@@ -401,9 +409,10 @@ export default function App() {
                 <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
               </svg>
               {t.settings}
+              {versionLabel}
             </button>
           )}
-          {version && <small className="version">v{version}</small>}
+          {!ready && versionLabel}
         </div>
       </aside>
       <main>

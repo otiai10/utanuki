@@ -85,8 +85,9 @@ export function Mascot({ mood }: { mood: Mood }) {
   else if (cheering) [name, flip] = ["celebrate", false];
   else if (asleep) [name, flip] = ["sleep", false];
 
+  // It moves only by changing pixel-art frames, never by CSS motion.
   return (
-    <div ref={box} className={`mascot ${mood === "busy" && !reduce ? "bob" : ""}`} aria-hidden="true">
+    <div ref={box} className="mascot" aria-hidden="true">
       <img src={`/mascot/${name}.png`} alt="" className={flip ? "flip" : ""} />
     </div>
   );
