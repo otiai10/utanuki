@@ -47,3 +47,45 @@ fn corrupt_model_is_rejected_without_runtime() {
     assert!(err.contains("SHA-256 mismatch"), "{err}");
     assert!(err.contains("utanuki setup"), "{err}");
 }
+#[test]
+fn only_setup_is_a_subcommand() {
+    let r = binary().arg("--help").output().unwrap();
+    let help = String::from_utf8_lossy(&r.stdout);
+    let commands = help.split("Commands:").nth(1).unwrap();
+    let commands = commands.split("Arguments:").next().unwrap();
+    assert!(commands.contains("setup"), "{help}");
+    for gone in ["download-runtime", "download-model", "devices", "help"] {
+        assert!(
+            !commands.lines().any(|l| l.trim_start().starts_with(gone)),
+            "{gone} is still listed:\n{help}"
+        );
+    }
+}
+#[test]
+fn removed_subcommands_are_treated_as_files() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["download-runtime", "devices", "help"] {
+        let r = binary().arg(name).current_dir(dir.path()).output().unwrap();
+        assert!(!r.status.success());
+        assert!(
+            !String::from_utf8_lossy(&r.stderr).contains("Usage:"),
+            "{name} was parsed as a subcommand"
+        );
+    }
+}
+#[test]
+fn setup_check_on_an_empty_home_downloads_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = binary()
+        .args(["setup", "--check"])
+        .env("UTANUKI_HOME", dir.path())
+        .env_remove("ORT_DYLIB_PATH")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(r.status.success());
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert!(out.contains("Runtime: not found"), "{out}");
+    assert!(out.contains("kim-vocal-2.onnx"), "{out}");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

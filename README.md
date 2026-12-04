@@ -43,9 +43,10 @@ NVIDIA GPUを使うなら `utanuki setup --backend cuda` です（CUDA・DirectM
 - モデル: `--model` / `--leapxe-model` → 作業ディレクトリの `models/kim-vocal-2.onnx` / `models/leapxe`（あれば） → データディレクトリの `models/`
 
 作業ディレクトリの `models/` を優先するのは、`setup` 以前の配置（とその隣のCore MLキャッシュ）をそのまま使えるようにするためです。
-`setup` の代わりに、従来の `download-runtime --backend cpu --output DIR` と `download-model --output PATH` で好きな場所に取得することもできます。
+置き場所を変えたいときは、環境変数 `UTANUKI_HOME` でデータディレクトリを指定します。ランタイムやモデルを自分で用意した場合は `--runtime` / `--model` で指します。
+`utanuki setup --check` は何も取得せずに、データディレクトリ、使われるランタイムとその出どころ、モデルの場所、そのランタイムで使えるバックエンドを表示します。
 
-`setup` と `download-runtime` はMicrosoftのPyPI配布wheelからネイティブ共有ライブラリだけを抽出します。
+`setup` はMicrosoftのPyPI配布wheelからネイティブ共有ライブラリだけを抽出します。
 Pythonのインストール・起動はしません。wheelのSHA-256はバイナリに固定した値で検証し、出典を保存します。
 該当OS/アーキテクチャ/バックエンドの1.32.0パッケージがない場合は、手動導入を案内して停止します。
 ONNX Runtimeのテレメトリは常に無効化します。`--help` と `--version` はランタイムなしで動きます。
@@ -106,7 +107,7 @@ utanuki song.flac --device cuda --profile -o stems
 
 # Mac: download the official macOS runtime, then inspect EP availability
 utanuki setup
-utanuki devices
+utanuki setup --check   # 使えるバックエンドを表示
 utanuki song.wav --device coreml --profile -o stems   # 初回は約1.5分のコンパイル、以降はキャッシュ
 
 # CPU fallbackを必要とするONNXノードがあれば停止

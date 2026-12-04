@@ -23,7 +23,6 @@ jobs:
           path: |
             target/release/utanuki
             target/release/utanuki.exe
-            scripts/install-runtime.sh
             README.md
             LICENSE
           if-no-files-found: error

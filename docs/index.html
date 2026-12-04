@@ -225,10 +225,10 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
       <table>
         <thead><tr><th>環境</th><th>確認状況</th><th>ランタイムの入れ方</th></tr></thead>
         <tbody>
-          <tr class="best"><td>macOS（Apple Silicon）・Core ML</td><td><span class="tag ok">実機で確認済み・おすすめ</span></td><td><code>download-runtime --backend coreml</code></td></tr>
-          <tr><td>macOS・Linux（x86_64）・CPU</td><td><span class="tag ok">実機で確認済み</span></td><td><code>download-runtime --backend cpu</code></td></tr>
-          <tr><td>Linux ＋ NVIDIA GPU・CUDA</td><td><span class="tag">未確認</span></td><td><code>download-runtime --backend cuda</code>。NVIDIA ドライバ・CUDA・cuDNN も必要</td></tr>
-          <tr><td>Windows（x86_64）・DirectML</td><td><span class="tag">未確認</span></td><td><a href="https://onnxruntime.ai/docs/install/">ONNX Runtime 公式</a>から DirectML 版を入れ、<code>--runtime</code> で指定</td></tr>
+          <tr class="best"><td>macOS（Apple Silicon）・Core ML</td><td><span class="tag ok">実機で確認済み・おすすめ</span></td><td><code>utanuki setup</code></td></tr>
+          <tr><td>macOS・Linux（x86_64）・CPU</td><td><span class="tag ok">実機で確認済み</span></td><td><code>utanuki setup</code></td></tr>
+          <tr><td>Linux ＋ NVIDIA GPU・CUDA</td><td><span class="tag">未確認</span></td><td><code>utanuki setup --backend cuda</code>。NVIDIA ドライバ・CUDA・cuDNN も必要</td></tr>
+          <tr><td>Windows（x86_64）・DirectML</td><td><span class="tag">未確認</span></td><td><a href="https://onnxruntime.ai/docs/install/">ONNX Runtime 公式</a>から DirectML 版を入れ、<code>--runtime</code> で指定（<code>setup</code> では取得できません）</td></tr>
         </tbody>
       </table>
     </div>
@@ -243,12 +243,10 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
 <pre><code>git clone https://github.com/otiai10/utanuki.git
 cd utanuki
 cargo build --release --locked</code></pre></div></li>
-      <li><div><h3>ランタイムとモデルを取得する</h3><p>ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。</p>
-<pre><code>./target/release/utanuki download-runtime --backend coreml   # Mac。NVIDIA なら cuda、GPU なしは cpu
-./target/release/utanuki download-model</code></pre></div></li>
-      <li><div><h3>分ける</h3><p><code>result/</code> に <code>vocals.wav</code> と <code>instrumental.wav</code> ができます。</p>
-<pre><code>export ORT_DYLIB_PATH=…   # download-runtime が表示したパス
-./target/release/utanuki song.wav -o result</code></pre></div></li>
+      <li><div><h3>準備する（最初に一度）</h3><p>ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。Mac は Core ML 対応版、ほかは CPU 版が入ります。NVIDIA GPU なら <code>--backend cuda</code> を付けます。準備の状態は <code>utanuki setup --check</code> で確かめられます（何も取得しません）。</p>
+<pre><code>./target/release/utanuki setup</code></pre></div></li>
+      <li><div><h3>分ける</h3><p><code>result/</code> に <code>vocals.wav</code> と <code>instrumental.wav</code> ができます。どのフォルダからでも動きます。</p>
+<pre><code>./target/release/utanuki song.wav -o result</code></pre></div></li>
     </ol>
     <p class="caption">高精度のアンサンブルには、Leap Xe を手元で一度変換する手順が要ります（下のライセンスの項を参照）。変換がなければ Kim Vocal 2 だけで分離します。手順は <a href="https://github.com/otiai10/utanuki#readme">README</a> にあります。</p>
   </section>
