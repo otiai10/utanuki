@@ -1,6 +1,7 @@
 use crate::{
     Reporter,
     dsp::{BINS, Geometry},
+    messages::{Explain, Message},
 };
 use anyhow::{Context, Result, ensure};
 use ort::{
@@ -87,51 +88,34 @@ fn split_names(layers: usize) -> Vec<String> {
     names
 }
 
-pub fn verify(spec: &Spec, path: &Path) -> Result<()> {
-    let open_hint = || {
-        format!(
-            "Open {} model {}; {}",
-            spec.name,
-            path.display(),
-            spec.how_to_get
-        )
-    };
+pub fn verify(spec: &'static Spec, path: &Path) -> Result<()> {
+    let open_hint = || Message::OpenModel(spec, path.into());
     match spec.layout {
         Layout::Single { .. } => {
-            let sha = sha256_file(path).with_context(open_hint)?;
-            ensure!(
-                sha == spec.sha,
-                "{} SHA-256 mismatch for {}; expected the pinned ONNX graph; {}",
-                spec.name,
-                path.display(),
-                spec.how_to_get
-            );
+            let sha = sha256_file(path).explain(open_hint)?;
+            ensure!(sha == spec.sha, Message::ModelMismatch(spec, path.into()));
         }
         Layout::Split { layers } => {
-            let manifest = std::fs::read(path.join("manifest.txt")).with_context(open_hint)?;
+            let manifest = std::fs::read(path.join("manifest.txt")).explain(open_hint)?;
             ensure!(
                 format!("{:x}", Sha256::digest(&manifest)) == spec.sha,
-                "{} manifest SHA-256 mismatch in {}; expected the pinned conversion",
-                spec.name,
-                path.display()
+                Message::ManifestMismatch(spec, path.into())
             );
             let manifest = String::from_utf8(manifest)?;
             let entries: Vec<(&str, &str)> = manifest
                 .lines()
-                .map(|l| l.split_once("  ").context("Malformed manifest line"))
+                .map(|l| l.split_once("  ").explain(|| Message::MalformedManifest))
                 .collect::<Result<_>>()?;
             let names: Vec<&str> = entries.iter().map(|(_, n)| *n).collect();
             ensure!(
                 names == split_names(layers),
-                "Unexpected files in {} manifest",
-                spec.name
+                Message::UnexpectedManifestFiles(spec)
             );
             for (sha, name) in entries {
+                let file = path.join(name);
                 ensure!(
-                    sha256_file(&path.join(name))? == sha,
-                    "{} SHA-256 mismatch for {}",
-                    spec.name,
-                    path.join(name).display()
+                    sha256_file(&file)? == sha,
+                    Message::SplitFileMismatch(spec, file)
                 );
             }
         }
@@ -139,25 +123,19 @@ pub fn verify(spec: &Spec, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()> {
-    let url = spec
-        .url
-        .with_context(|| format!("{} is not downloadable; {}", spec.name, spec.how_to_get))?;
+pub fn download(spec: &'static Spec, path: &Path, reporter: &dyn Reporter) -> Result<()> {
+    let url = spec.url.explain(|| Message::NotDownloadable(spec))?;
     if path.exists() {
-        reporter.busy(&format!("Verifying {}", spec.name));
+        reporter.busy(&Message::Verifying(spec.name));
         let verified = verify(spec, path);
         reporter.idle();
         if verified.is_ok() {
-            reporter.log("Model already cached and verified");
+            reporter.log(&Message::ModelCached);
             return Ok(());
         }
         // Keep the bad file until a verified copy replaces it, so a failed download leaves
         // things no worse than before.
-        reporter.log(&format!(
-            "{} at {} failed verification; downloading it again",
-            spec.name,
-            path.display()
-        ));
+        reporter.log(&Message::ModelRedownload(spec, path.into()));
     }
     let parent = path
         .parent()
@@ -184,12 +162,12 @@ pub fn download(spec: &Spec, path: &Path, reporter: &dyn Reporter) -> Result<()>
         reporter.download(spec.name, bytes, total);
     }
     tmp.flush()?;
-    reporter.busy(&format!("Verifying {}", spec.name));
+    reporter.busy(&Message::Verifying(spec.name));
     let verified = verify(spec, tmp.path());
     reporter.idle();
     verified?;
     tmp.persist(path)?;
-    reporter.log(&format!("Saved verified model: {}", path.display()));
+    reporter.log(&Message::ModelSaved(path.into()));
     Ok(())
 }
 
@@ -223,14 +201,8 @@ pub fn init(runtime: Option<&Path>) -> Result<()> {
             let dir = crate::paths::runtime_dir().ok()?;
             crate::runtime::installed(&dir).map(|(library, _)| library)
         })
-        .context(
-            "ONNX Runtime not found: run `utanuki setup`, or pass --runtime /path/to/libonnxruntime or set ORT_DYLIB_PATH",
-        )?;
-    ensure!(
-        path.is_file(),
-        "Runtime library not found: {}",
-        path.display()
-    );
+        .explain(|| Message::RuntimeNotFound)?;
+    ensure!(path.is_file(), Message::RuntimeLibraryMissing(path.clone()));
     ort::init_from(path.to_string_lossy())
         .with_telemetry(false)
         .commit()?;
@@ -319,10 +291,7 @@ fn coreml_model(
     if derived.is_file() && sha256_file(&derived)? == coreml_sha {
         return Ok((derived, cache));
     }
-    reporter.log(&format!(
-        "Preparing Core ML graph for {} (ReduceL2 -> Sqrt(ReduceSum(x*x)))",
-        spec.name
-    ));
+    reporter.log(&Message::PreparingCoreMl(spec.name));
     let bytes = std::fs::read(original)?;
     let (out, count) = crate::onnx_rewrite::rewrite_reduce_l2(&bytes, &key)?;
     drop(bytes);
@@ -368,17 +337,13 @@ fn select_device(requested: Device, strict: bool) -> Result<Device> {
     } else {
         requested
     };
-    ensure!(
-        !strict || device != Device::Cpu,
-        "--strict-gpu needs an available GPU provider"
-    );
+    ensure!(!strict || device != Device::Cpu, Message::StrictGpuNeedsGpu);
     if device != Device::Cpu {
         ensure!(
             available()
                 .iter()
                 .any(|(name, ok)| *name == device.label() && *ok),
-            "{} is unavailable in this ONNX Runtime build. Install the matching GPU runtime or explicitly select --device cpu",
-            device.label()
+            Message::DeviceUnavailable(device.label())
         );
     }
     Ok(device)
@@ -452,12 +417,11 @@ impl<'a> Runner<'a> {
                 }
             }
         }
-        opts.reporter.log(&format!(
-            "{}: requested {}, selected {} (GPU execution is checked from the runtime profile)",
-            spec.name,
-            opts.requested.label(),
-            device.label()
-        ));
+        opts.reporter.log(&Message::Selected {
+            name: spec.name,
+            requested: opts.requested.label(),
+            selected: device.label(),
+        });
         let mut runner = Self {
             spec,
             device,
@@ -517,9 +481,7 @@ impl<'a> Runner<'a> {
                         std::fs::create_dir_all(cache)?;
                         ep = ep.with_model_cache_dir(cache.display());
                     }
-                    _ => opts
-                        .reporter
-                        .log("Core ML cache disabled: the graph is compiled on every load (slow)"),
+                    _ => opts.reporter.log(&Message::CoreMlCacheDisabled),
                 }
                 builder.with_execution_providers([ep.build().error_on_failure()])?
             }
@@ -538,7 +500,7 @@ impl<'a> Runner<'a> {
         }
         builder
             .commit_from_file(model)
-            .with_context(|| format!("Load {} / register execution provider", model.display()))
+            .explain(|| Message::LoadModel(model.into()))
     }
 
     fn close(&mut self, mut session: Session) -> Result<()> {
@@ -785,13 +747,13 @@ mod tests {
     }
 
     /// A downloadable single-file model whose pinned SHA-256 is that of `good`.
-    fn spec(url: &'static str, good: &[u8]) -> Spec {
+    fn spec(url: &'static str, good: &[u8]) -> &'static Spec {
         let sha = format!("{:x}", Sha256::digest(good));
-        Spec {
+        Box::leak(Box::new(Spec {
             url: Some(url),
             sha: Box::leak(sha.into_boxed_str()),
             ..KIM
-        }
+        }))
     }
 
     const GOOD: &[u8] = b"the pinned weights";
@@ -802,7 +764,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model.onnx");
         std::fs::write(&path, b"corrupt").unwrap();
-        download(&spec(url, GOOD), &path, &()).unwrap();
+        download(spec(url, GOOD), &path, &()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), GOOD);
         assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
@@ -814,7 +776,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("model.onnx");
             std::fs::write(&path, b"corrupt").unwrap();
-            assert!(download(&spec(url, GOOD), &path, &()).is_err());
+            assert!(download(spec(url, GOOD), &path, &()).is_err());
             assert_eq!(std::fs::read(&path).unwrap(), b"corrupt");
         }
     }
@@ -825,7 +787,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model.onnx");
         std::fs::write(&path, GOOD).unwrap();
-        download(&spec(url, GOOD), &path, &()).unwrap();
+        download(spec(url, GOOD), &path, &()).unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 0);
     }
 

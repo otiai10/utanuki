@@ -120,7 +120,7 @@ function reduceDownloads(d: Downloads, e: EngineEvent): Downloads {
 }
 
 export default function App() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [status, setStatus] = useState<Status | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [view, setView] = useState<"steps" | "settings" | "setup">("steps");
@@ -137,7 +137,7 @@ export default function App() {
 
   const refresh = () =>
     engine
-      .status()
+      .status(lang)
       .then(setStatus)
       .catch((e) => setFatal(String(e)));
   useEffect(() => {
@@ -180,7 +180,7 @@ export default function App() {
     setView("steps");
     setSong({ path, track: null });
     engine
-      .probe(path)
+      .probe(path, lang)
       .then((track) => setSong((s) => (s?.path === path ? { path, track } : s)))
       .catch((e) => setSong((s) => (s?.path === path ? { path, track: null, error: String(e) } : s)));
   };
@@ -199,7 +199,7 @@ export default function App() {
     let progress: Progress = { startedAt: Date.now(), busy: null, models: [], log: [] };
     setJob({ kind: "running", progress });
     try {
-      const result = await engine.separate(song.path, { ...settings, preset: ensemble ? "ensemble" : "kim" }, outputDir, (e) => {
+      const result = await engine.separate(song.path, { ...settings, preset: ensemble ? "ensemble" : "kim" }, outputDir, lang, (e) => {
         progress = reduceProgress(progress, e);
         setJob({ kind: "running", progress });
       });
@@ -241,7 +241,7 @@ export default function App() {
       return;
     }
     try {
-      const result = await engine.openRun(run.output);
+      const result = await engine.openRun(run.output, lang);
       setNotice(null);
       setView("steps");
       setJob({ kind: "done", result });
@@ -265,7 +265,7 @@ export default function App() {
     let downloads: Downloads = { items: {}, verifying: null };
     setJob({ kind: "setup", downloads });
     try {
-      const done = await engine.setup(backend, (e) => {
+      const done = await engine.setup(backend, lang, (e) => {
         downloads = reduceDownloads(downloads, e);
         setJob({ kind: "setup", downloads });
       });

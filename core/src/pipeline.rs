@@ -2,6 +2,7 @@
 
 use crate::{
     Reporter, audio, dsp,
+    messages::Message,
     model::{self, CoreMlUnits, Device},
 };
 use anyhow::{Result, ensure};
@@ -56,29 +57,22 @@ pub fn separate(
     opts: &Options,
     reporter: &dyn Reporter,
 ) -> Result<()> {
-    ensure!(opts.threads > 0, "--threads must be positive");
-    ensure!(opts.gpu_id >= 0, "--gpu-id must be nonnegative");
+    ensure!(opts.threads > 0, Message::ThreadsPositive);
+    ensure!(opts.gpu_id >= 0, Message::GpuIdNonnegative);
     ensure!(
         opts.overlap.is_finite() && (0.0..=0.875).contains(&opts.overlap),
-        "--overlap must be 0..=0.875"
+        Message::OverlapRange
     );
-    ensure!(
-        !output.exists(),
-        "Output exists: {}; select a new directory",
-        output.display()
-    );
+    ensure!(!output.exists(), Message::OutputExists(output.into()));
     let original = audio::read(input)?;
     ensure!(
         opts.kim_weight.is_finite() && (0.0..=1.0).contains(&opts.kim_weight),
-        "--kim-weight must be 0..=1"
+        Message::KimWeightRange
     );
     let preset = match opts.preset {
         Preset::Auto if opts.leapxe_model.is_dir() => Preset::Ensemble,
         Preset::Auto => {
-            reporter.log(&format!(
-                "Using Kim Vocal 2 only; {} not found (see scripts/convert-leapxe.py for the more accurate ensemble)",
-                opts.leapxe_model.display()
-            ));
+            reporter.log(&Message::KimOnly(opts.leapxe_model.clone()));
             Preset::Kim
         }
         p => p,
@@ -124,23 +118,20 @@ pub fn separate(
     if mixture.len() == 1 {
         mixture.push(mixture[0].clone());
     }
-    reporter.log(&format!(
-        "Input: {}, {} Hz, {} ch; {}",
-        crate::duration(std::time::Duration::from_secs_f64(
-            original.channels[0].len() as f64 / original.rate as f64
+    reporter.log(&Message::Input {
+        duration: crate::duration(std::time::Duration::from_secs_f64(
+            original.channels[0].len() as f64 / original.rate as f64,
         )),
-        original.rate,
-        original.channels.len(),
-        models
+        rate: original.rate,
+        channels: original.channels.len(),
+        models: models
             .iter()
-            .map(|(spec, _, w)| format!(
-                "{} x{w:.2} ({} chunks)",
-                spec.name,
-                dsp::chunk_count(mixture[0].len(), opts.overlap, spec.geometry)
-            ))
-            .collect::<Vec<_>>()
-            .join(" + ")
-    ));
+            .map(|(spec, _, w)| {
+                let chunks = dsp::chunk_count(mixture[0].len(), opts.overlap, spec.geometry);
+                (spec.name, *w, chunks)
+            })
+            .collect(),
+    });
     let started = Instant::now();
     let mut blended = vec![vec![0.0f32; mixture[0].len()]; 2];
     let mut reports = Vec::new();
@@ -152,14 +143,10 @@ pub fn separate(
         let load_started = Instant::now();
         let may_compile =
             cfg!(target_os = "macos") && matches!(opts.device, Device::Auto | Device::Coreml);
-        reporter.busy(&format!(
-            "{label}: loading{}",
-            if may_compile {
-                " (the first Core ML run compiles the model and can take minutes)"
-            } else {
-                ""
-            }
-        ));
+        reporter.busy(&Message::Loading {
+            label: label.clone(),
+            may_compile,
+        });
         let runner = model::Runner::new(
             spec,
             path,
@@ -179,10 +166,11 @@ pub fn separate(
         let selected = runner.device;
         device = selected;
         let load_seconds = load_started.elapsed().as_secs_f64();
-        reporter.log(&format!(
-            "{label}: ready on {} in {load_seconds:.1}s",
-            selected.label()
-        ));
+        reporter.log(&Message::Ready {
+            label: label.clone(),
+            device: selected.label(),
+            seconds: load_seconds,
+        });
         let model_started = Instant::now();
         reporter.start(
             &label,
@@ -212,7 +200,7 @@ pub fn separate(
             .sum::<u64>();
         ensure!(
             selected == Device::Cpu || gpu_nodes > 0,
-            "GPU provider selected but no GPU-provider nodes executed; no output saved. Try --device cpu explicitly"
+            Message::NoGpuNodes
         );
         // Counts are trace events: a fused Core ML partition counts once per run, so also show time share.
         let total_us: f64 = provider_us.values().sum();
@@ -225,18 +213,18 @@ pub fn separate(
                 )
             })
             .collect();
-        reporter.log(&format!(
-            "{label}: executed provider events: {provider_nodes:?}; time share: {share:?}"
-        ));
+        reporter.log(&Message::ProviderEvents {
+            label: label.clone(),
+            events: format!("{provider_nodes:?}"),
+            share: format!("{share:?}"),
+        });
         reports.push(serde_json::json!({"model":spec.name,"model_sha256":spec.sha,"weight":weight,
             "chunk":spec.geometry.chunk,"stft_hop":spec.geometry.hop,"provider_selected":selected.label(),
             "provider_node_events":provider_nodes,"provider_duration_us":provider_us,
             "session_load_seconds":load_seconds,"separation_seconds":separation_seconds}));
     }
     if device == Device::Coreml {
-        reporter.log(
-            "Core ML scheduling within an assigned node is controlled by Apple; the trace does not prove exclusive GPU execution.",
-        );
+        reporter.log(&Message::CoreMlScheduling);
     }
     let mut vocals: Vec<Vec<f32>> = blended
         .iter()
@@ -286,10 +274,9 @@ pub fn separate(
     {
         std::fs::rename(stage.path().join(file), output.join(file))?;
     }
-    reporter.log(&format!(
-        "Saved {} ({} total)",
-        output.display(),
-        crate::duration(started.elapsed())
-    ));
+    reporter.log(&Message::Saved {
+        output: output.into(),
+        total: crate::duration(started.elapsed()),
+    });
     Ok(())
 }

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use utanuki_core::{
-    Preset,
+    Lang, Preset, describe,
     model::{self, CoreMlUnits, Device},
     paths, runtime,
 };
@@ -84,19 +84,24 @@ enum Command {
     },
 }
 
-fn run() -> Result<()> {
+fn run(lang: Lang) -> Result<()> {
     let args = Cli::parse();
     match args.command {
         Some(Command::Setup { backend, check }) => {
             return if check {
-                check_setup(&args.runtime, &args.model, &args.leapxe_model)
+                check_setup(&args.runtime, &args.model, &args.leapxe_model, lang)
             } else {
-                setup(&backend)
+                setup(&backend, lang)
             };
         }
         None => {}
     }
-    let input = args.input.context("Provide an audio file, or use --help")?;
+    let input = args.input.with_context(|| {
+        lang.pick(
+            "音声ファイルを指定してください（--help で使い方を表示します）",
+            "Provide an audio file, or use --help",
+        )
+    })?;
     let output = args.output.unwrap_or_else(|| {
         input.with_file_name(format!(
             "{}_stems",
@@ -124,12 +129,12 @@ fn run() -> Result<()> {
             coreml_dir: args.coreml_dir,
             coreml_cache: !args.no_coreml_cache,
         },
-        &progress::Terminal::default(),
+        &progress::Terminal::new(lang),
     )
 }
 
 /// Where the runtime came from, in the order `model::init` looks.
-fn find_runtime(explicit: &Option<PathBuf>) -> Option<(PathBuf, String)> {
+fn find_runtime(explicit: &Option<PathBuf>, lang: Lang) -> Option<(PathBuf, String)> {
     if let Some(path) = explicit {
         return Some((path.clone(), "--runtime".into()));
     }
@@ -139,12 +144,24 @@ fn find_runtime(explicit: &Option<PathBuf>) -> Option<(PathBuf, String)> {
     let (library, backend) = runtime::installed(&paths::runtime_dir().ok()?)?;
     Some((
         library,
-        format!("installed by `utanuki setup`, backend {backend}"),
+        lang.pick(
+            format!("`utanuki setup` で入れたもの、バックエンド {backend}"),
+            format!("installed by `utanuki setup`, backend {backend}"),
+        ),
     ))
 }
 
-fn found(exists: bool) -> &'static str {
-    if exists { "found" } else { "not found" }
+fn found(exists: bool, lang: Lang) -> &'static str {
+    if exists {
+        lang.pick("あり", "found")
+    } else {
+        lang.pick("なし", "not found")
+    }
+}
+
+/// `text` in parentheses after a path: full-width in Japanese.
+fn note(text: &str, lang: Lang) -> String {
+    lang.pick(format!("（{text}）"), format!(" ({text})"))
 }
 
 /// `utanuki setup --check`: report the state of this machine without downloading anything.
@@ -152,103 +169,163 @@ fn check_setup(
     explicit_runtime: &Option<PathBuf>,
     model: &Option<PathBuf>,
     leapxe: &Option<PathBuf>,
+    lang: Lang,
 ) -> Result<()> {
-    println!("Data directory: {}", paths::data_dir()?.display());
-    let runtime = find_runtime(explicit_runtime);
+    println!(
+        "{} {}",
+        lang.pick("データの場所:", "Data directory:"),
+        paths::data_dir()?.display()
+    );
+    let runtime = find_runtime(explicit_runtime, lang);
     match &runtime {
         Some((path, source)) => println!(
-            "Runtime: {} ({}; {})",
+            "{} {}{}",
+            lang.pick("ランタイム:", "Runtime:"),
             path.display(),
-            source,
-            found(path.is_file())
+            note(
+                &format!(
+                    "{source}{}{}",
+                    lang.pick("、", "; "),
+                    found(path.is_file(), lang)
+                ),
+                lang
+            )
         ),
-        None => println!("Runtime: not found (run `utanuki setup`)"),
+        None => println!(
+            "{}",
+            lang.pick(
+                "ランタイム: なし（`utanuki setup` を実行してください）",
+                "Runtime: not found (run `utanuki setup`)",
+            )
+        ),
     }
     let kim = model
         .clone()
         .unwrap_or_else(|| paths::model("kim-vocal-2.onnx"));
     println!(
-        "Model, Kim Vocal 2: {} ({})",
+        "{} {}{}",
+        lang.pick("モデル、Kim Vocal 2:", "Model, Kim Vocal 2:"),
         kim.display(),
-        found(kim.is_file())
+        note(found(kim.is_file(), lang), lang)
     );
     let leapxe = leapxe.clone().unwrap_or_else(|| paths::model("leapxe"));
     println!(
-        "Model, Leap Xe (optional): {} ({})",
+        "{} {}{}",
+        lang.pick("モデル、Leap Xe（任意）:", "Model, Leap Xe (optional):"),
         leapxe.display(),
-        found(leapxe.is_dir())
+        note(found(leapxe.is_dir(), lang), lang)
     );
     match runtime {
         Some((path, _)) if path.is_file() => {
             model::init(Some(&path))?;
-            println!("Backends in this runtime (not proof of working hardware):");
+            println!(
+                "{}",
+                lang.pick(
+                    "このランタイムにあるバックエンド（ハードウェアで動く証明ではありません）:",
+                    "Backends in this runtime (not proof of working hardware):",
+                )
+            );
             for (name, available) in model::available() {
                 println!(
                     "  {name}: {}",
                     if available {
-                        "available"
+                        lang.pick("使える", "available")
                     } else {
-                        "unavailable"
+                        lang.pick("使えない", "unavailable")
                     }
                 );
             }
         }
-        _ => println!("Backends: unknown until a runtime is found"),
+        _ => println!(
+            "{}",
+            lang.pick(
+                "バックエンド: ランタイムが見つかるまで分かりません",
+                "Backends: unknown until a runtime is found",
+            )
+        ),
     }
     Ok(())
 }
 
-fn setup(backend: &str) -> Result<()> {
+fn setup(backend: &str, lang: Lang) -> Result<()> {
     let data = paths::data_dir()?;
-    println!("Data directory: {}", data.display());
+    println!(
+        "{} {}",
+        lang.pick("データの場所:", "Data directory:"),
+        data.display()
+    );
+    let runtime_label = lang.pick("ランタイム:", "Runtime:");
     let backend = match backend {
         "auto" => {
             let chosen = runtime::auto_backend();
-            println!("Runtime: {chosen} (auto)");
+            println!("{runtime_label} {chosen} (auto)");
             if chosen == "cpu" {
                 println!(
-                    "  For an NVIDIA GPU: utanuki setup --backend cuda (needs a compatible driver, CUDA and cuDNN; not yet verified on hardware)"
+                    "{}",
+                    lang.pick(
+                        "  NVIDIA の GPU なら: utanuki setup --backend cuda（対応するドライバ、CUDA、cuDNN が必要。実機ではまだ確かめていません）",
+                        "  For an NVIDIA GPU: utanuki setup --backend cuda (needs a compatible driver, CUDA and cuDNN; not yet verified on hardware)",
+                    )
                 );
                 if cfg!(windows) {
                     println!(
-                        "  For DirectML: install a DirectML build of ONNX Runtime and pass --runtime (not downloadable)"
+                        "{}",
+                        lang.pick(
+                            "  DirectML なら: DirectML 版の ONNX Runtime を入れて --runtime を渡してください（ダウンロードはできません）",
+                            "  For DirectML: install a DirectML build of ONNX Runtime and pass --runtime (not downloadable)",
+                        )
                     );
                 }
             }
             chosen
         }
         other => {
-            println!("Runtime: {other}");
+            println!("{runtime_label} {other}");
             other
         }
     };
     let (library, downloaded) = runtime::ensure(
         backend,
         &paths::runtime_dir()?,
-        &progress::Terminal::default(),
+        &progress::Terminal::new(lang),
     )?;
     println!(
         "  {} {}",
         if downloaded {
-            "Installed"
+            lang.pick("入れました:", "Installed")
         } else {
-            "Already installed:"
+            lang.pick("取得済み:", "Already installed:")
         },
         library.display()
     );
-    let kim = paths::models_dir()?.join("kim-vocal-2.onnx");
-    println!("Model: Kim Vocal 2");
-    model::download(&model::KIM, &kim, &progress::Terminal::default())?;
+    let models = paths::models_dir()?;
+    println!("{} Kim Vocal 2", lang.pick("モデル:", "Model:"));
+    model::download(
+        &model::KIM,
+        &models.join("kim-vocal-2.onnx"),
+        &progress::Terminal::new(lang),
+    )?;
+    let leapxe = models.join("leapxe");
     println!(
-        "Ready. Try: utanuki song.wav\nFor the more accurate ensemble, convert BS-RoFormer Leap Xe into {} (see the README).",
-        paths::models_dir()?.join("leapxe").display()
+        "{}",
+        lang.pick(
+            format!(
+                "準備ができました。試すには: utanuki song.wav\nより正確なアンサンブルを使うには、BS-RoFormer Leap Xe を {} に変換してください（README を参照）。",
+                leapxe.display()
+            ),
+            format!(
+                "Ready. Try: utanuki song.wav\nFor the more accurate ensemble, convert BS-RoFormer Leap Xe into {} (see the README).",
+                leapxe.display()
+            ),
+        )
     );
     Ok(())
 }
 
 fn main() {
-    if let Err(e) = run() {
-        eprintln!("utanuki: {e:#}");
+    let lang = Lang::from_env();
+    if let Err(e) = run(lang) {
+        eprintln!("utanuki: {}", describe(&e, lang));
         std::process::exit(1);
     }
 }

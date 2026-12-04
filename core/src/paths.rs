@@ -1,7 +1,8 @@
 //! Where utanuki keeps what `utanuki setup` downloads: one directory per user, not per working
 //! directory, so `utanuki song.wav` works from anywhere once the machine is set up.
 
-use anyhow::{Context, Result};
+use crate::messages::{Explain, Message};
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 /// The data directory: `UTANUKI_HOME` when set, otherwise `.utanuki` in the home directory
@@ -17,7 +18,7 @@ pub fn data_dir() -> Result<PathBuf> {
     }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     Ok(var(home)
-        .with_context(|| format!("{home} is not set; set UTANUKI_HOME"))?
+        .explain(|| Message::HomeNotSet(home))?
         .join(".utanuki"))
 }
 

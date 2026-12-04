@@ -1,12 +1,13 @@
+use crate::Message;
 use std::time::Duration;
 
 /// Receives what the engine is doing during a long run. Every method has a no-op default, so a
 /// front end implements only what it shows. Calls arrive on the thread that runs the engine.
 pub trait Reporter {
-    /// A status line.
-    fn log(&self, _msg: &str) {}
+    /// A status line. The front end shows it with [`Message::text`] in its language.
+    fn log(&self, _msg: &Message) {}
     /// A step that reports no progress has started (model loading, Core ML compilation).
-    fn busy(&self, _msg: &str) {}
+    fn busy(&self, _msg: &Message) {}
     /// The step announced by [`Reporter::busy`] has ended.
     fn idle(&self) {}
     /// Separation with one model starts: `chunks` chunks of `steps_per_chunk` graph runs each.

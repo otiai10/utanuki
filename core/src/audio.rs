@@ -1,4 +1,5 @@
-use anyhow::{Context, Result, bail, ensure};
+use crate::messages::{Explain, Message};
+use anyhow::{Result, bail, ensure};
 use std::{fs::File, path::Path};
 use symphonia::core::{
     audio::SampleBuffer, codecs::DecoderOptions, errors::Error, formats::FormatOptions,
@@ -12,7 +13,7 @@ pub struct Audio {
 }
 
 pub fn read(path: &Path) -> Result<Audio> {
-    let file = File::open(path).with_context(|| format!("Opening {}", path.display()))?;
+    let file = File::open(path).explain(|| Message::OpenAudio(path.into()))?;
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|x| x.to_str()) {
         hint.with_extension(ext);
@@ -27,12 +28,14 @@ pub fn read(path: &Path) -> Result<Audio> {
                 ..Default::default()
             },
             &MetadataOptions::default(),
-        )?
+        )
+        .explain(|| Message::ReadFormat(path.into()))?
         .format;
-    let track = format.default_track().context("No audio track")?;
+    let track = format.default_track().explain(|| Message::NoAudioTrack)?;
     let id = track.id;
-    let mut decoder =
-        symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .explain(|| Message::ReadFormat(path.into()))?;
     let mut result: Option<Audio> = None;
     loop {
         let packet = match format.next_packet() {
@@ -43,34 +46,31 @@ pub fn read(path: &Path) -> Result<Audio> {
         if packet.track_id() != id {
             continue;
         }
-        let decoded = decoder.decode(&packet).context("Decoding audio packet")?;
+        let decoded = decoder.decode(&packet).explain(|| Message::DecodeAudio)?;
         let spec = *decoded.spec();
         let count = spec.channels.count();
-        ensure!(
-            count == 1 || count == 2,
-            "Only mono/stereo inputs are supported"
-        );
+        ensure!(count == 1 || count == 2, Message::MonoStereoOnly);
         let out = result.get_or_insert_with(|| Audio {
             channels: vec![Vec::new(); count],
             rate: spec.rate,
         });
         ensure!(
             out.rate == spec.rate && out.channels.len() == count,
-            "Audio format changed mid-stream"
+            Message::FormatChanged
         );
         let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
         buffer.copy_interleaved_ref(decoded);
         for frame in buffer.samples().chunks_exact(count) {
             for (c, &value) in frame.iter().enumerate() {
-                ensure!(value.is_finite(), "Input contains nonfinite samples");
+                ensure!(value.is_finite(), Message::NonfiniteInput);
                 out.channels[c].push(value);
             }
         }
     }
-    let audio = result.context("Empty audio")?;
+    let audio = result.explain(|| Message::EmptyAudio)?;
     ensure!(
         !audio.channels[0].is_empty() && audio.rate > 0,
-        "Empty audio or invalid rate"
+        Message::EmptyAudioOrRate
     );
     Ok(audio)
 }
