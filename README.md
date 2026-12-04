@@ -25,7 +25,7 @@ cargo build --release --locked
 ./target/release/utanuki song.wav -o result
 ```
 
-`cargo install --path command --locked` で `utanuki` をPATHに配置できます。
+`make install`（中身は `cargo install --path command --locked`）で `utanuki` をPATHに配置できます。`make` だけで、ほかの手順（`build`・`test`・`lint`・`uninstall`）の一覧が出ます。
 
 `utanuki setup` は ONNX Runtime とモデル（約464MB）を、ホームディレクトリの `~/.utanuki/` に取得します（Windowsは `%USERPROFILE%\.utanuki\`）。
 一度済ませれば、どのディレクトリからでも `utanuki song.wav` で動きます。再実行しても、取得済みなら検証だけして終わります。
