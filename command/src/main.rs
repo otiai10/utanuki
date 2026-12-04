@@ -1,7 +1,8 @@
+mod help_ja;
 mod progress;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::path::PathBuf;
 use utanuki_core::{
     Lang, Preset, describe,
@@ -9,11 +10,26 @@ use utanuki_core::{
     paths, runtime,
 };
 
+/// Where help puts each option, by role. Japanese help uses the same groups (see `help_ja`).
+const SEPARATION: &str = "Separation";
+const HARDWARE: &str = "Hardware";
+const FILES: &str = "Files (found automatically after `utanuki setup`)";
+const DIAGNOSTICS: &str = "Cache and diagnostics";
+
+const USAGE: &str =
+    "utanuki [OPTIONS] <INPUT>\n       utanuki setup [--backend <BACKEND>] [--check]";
+const ENVIRONMENT: &str = "\
+Environment:
+  UTANUKI_HOME    Where `utanuki setup` puts the runtime and models [default: ~/.utanuki]
+  ORT_DYLIB_PATH  ONNX Runtime library to use when --runtime is not given";
+
 #[derive(Parser)]
 #[command(
     name = "utanuki",
     version,
     about = "Local Rust vocal/instrumental separation",
+    override_usage = USAGE,
+    after_help = ENVIRONMENT,
     disable_help_subcommand = true
 )]
 struct Cli {
@@ -21,52 +37,57 @@ struct Cli {
     command: Option<Command>,
     /// Audio file (WAV, FLAC, MP3, AAC/M4A, OGG; codec support depends on Symphonia).
     input: Option<PathBuf>,
+    /// Output directory. Defaults to `<input name>_stems` next to the input.
     #[arg(short, long)]
     output: Option<PathBuf>,
     /// Which model(s) separate the vocals. `auto` uses the ensemble when the Leap Xe graph exists, else Kim.
-    #[arg(long, value_enum, default_value = "auto")]
+    #[arg(long, value_enum, default_value = "auto", help_heading = SEPARATION)]
     preset: Preset,
+    /// Ensemble weight of Kim; Leap Xe gets the rest. Vocals = w*Kim + (1-w)*LeapXe.
+    /// 0.15 was best for utanuki's graphs at overlap 0.75 on 16 MUSDB clips (0.3 was chosen with PyTorch).
+    #[arg(long, default_value_t = 0.15, help_heading = SEPARATION)]
+    kim_weight: f32,
+    /// Fraction of each chunk shared with the next. 0.75 measured better than 0.5 on 16/16 MUSDB clips
+    /// (vocals +0.05 dB Kim, +0.14 dB Leap Xe) at twice the model calls.
+    #[arg(long, default_value_t = 0.75, help_heading = SEPARATION)]
+    overlap: f64,
+    /// Where to run the models. `auto` takes CUDA, then Core ML (macOS), then DirectML (Windows),
+    /// whichever the runtime offers, else the CPU.
+    #[arg(long, value_enum, default_value = "auto", help_heading = HARDWARE)]
+    device: Device,
+    /// Which GPU to use when there are several.
+    #[arg(long, default_value_t = 0, help_heading = HARDWARE)]
+    gpu_id: i32,
+    /// Fail when any ONNX node needs CPU fallback (Core ML may internally schedule CPU work).
+    #[arg(long, help_heading = HARDWARE)]
+    strict_gpu: bool,
+    /// CPU threads.
+    #[arg(long, default_value_t = 4, help_heading = HARDWARE)]
+    threads: usize,
+    /// Compute units Core ML may use (--device coreml/auto on macOS).
+    #[arg(long, value_enum, default_value = "gpu", help_heading = HARDWARE)]
+    coreml_units: CoreMlUnits,
     /// Kim Vocal 2 ONNX graph. Defaults to models/kim-vocal-2.onnx in the working directory if it
     /// exists, else in utanuki's data directory (where `utanuki setup` puts it).
-    #[arg(long)]
+    #[arg(long, help_heading = FILES)]
     model: Option<PathBuf>,
     /// Directory of locally converted BS-RoFormer Leap Xe graphs (scripts/convert-leapxe.py; not downloadable).
     /// Defaults to models/leapxe in the working directory if it exists, else in the data directory.
-    #[arg(long)]
+    #[arg(long, help_heading = FILES)]
     leapxe_model: Option<PathBuf>,
-    /// Ensemble weight of Kim; Leap Xe gets the rest. Vocals = w*Kim + (1-w)*LeapXe.
-    /// 0.15 was best for utanuki's graphs at overlap 0.75 on 16 MUSDB clips (0.3 was chosen with PyTorch).
-    #[arg(long, default_value_t = 0.15)]
-    kim_weight: f32,
     /// Explicit ONNX Runtime shared library (otherwise ORT_DYLIB_PATH, then the one `utanuki setup` installed).
-    #[arg(long)]
+    #[arg(long, help_heading = FILES)]
     runtime: Option<PathBuf>,
-    #[arg(long, value_enum, default_value = "auto")]
-    device: Device,
-    #[arg(long, default_value_t = 0)]
-    gpu_id: i32,
-    /// Fail when any ONNX node needs CPU fallback (Core ML may internally schedule CPU work).
-    #[arg(long)]
-    strict_gpu: bool,
-    #[arg(long, default_value_t = 4)]
-    threads: usize,
-    /// Fraction of each chunk shared with the next. 0.75 measured better than 0.5 on 16/16 MUSDB clips
-    /// (vocals +0.05 dB Kim, +0.14 dB Leap Xe) at twice the model calls.
-    #[arg(long, default_value_t = 0.75)]
-    overlap: f64,
     /// Keep the runtime traces in the output directory (ort0/, ort1/: one file per loaded graph).
-    #[arg(long)]
+    #[arg(long, help_heading = DIAGNOSTICS)]
     profile: bool,
-    /// Compute units Core ML may use (--device coreml/auto on macOS).
-    #[arg(long, value_enum, default_value = "gpu")]
-    coreml_units: CoreMlUnits,
     /// Directory for the derived Core ML graph and compiled-model cache.
     /// The first Core ML run compiles the graph (about 1.5 min, several GB RAM); later runs reuse it.
     /// Defaults to `coreml/` next to the model.
-    #[arg(long)]
+    #[arg(long, help_heading = DIAGNOSTICS)]
     coreml_dir: Option<PathBuf>,
     /// Disable the Core ML compiled-model cache.
-    #[arg(long)]
+    #[arg(long, help_heading = DIAGNOSTICS)]
     no_coreml_cache: bool,
 }
 #[derive(Subcommand)]
@@ -84,8 +105,17 @@ enum Command {
     },
 }
 
+/// The command line in the language of the help.
+fn cli(lang: Lang) -> clap::Command {
+    let command = Cli::command();
+    match lang {
+        Lang::Ja => help_ja::localize(command),
+        Lang::En => command,
+    }
+}
+
 fn run(lang: Lang) -> Result<()> {
-    let args = Cli::parse();
+    let args = Cli::from_arg_matches(&cli(lang).get_matches()).unwrap_or_else(|e| e.exit());
     match args.command {
         Some(Command::Setup { backend, check }) => {
             return if check {

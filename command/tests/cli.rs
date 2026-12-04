@@ -4,11 +4,15 @@ fn binary() -> Command {
     in_locale("en_US.UTF-8")
 }
 fn in_locale(lang: &str) -> Command {
+    with_locale(&[("LANG", lang)])
+}
+/// The command with exactly these locale variables set; the others are removed.
+fn with_locale(vars: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_utanuki"));
-    command
-        .env_remove("LC_ALL")
-        .env_remove("LC_MESSAGES")
-        .env("LANG", lang);
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        command.env_remove(name);
+    }
+    command.envs(vars.iter().copied());
     command
 }
 #[test]
@@ -164,4 +168,94 @@ fn lc_all_wins_over_lang() {
         .unwrap();
     let err = String::from_utf8_lossy(&r.stderr);
     assert!(err.contains("--threads must be positive"), "{err}");
+}
+
+/// The stdout of `utanuki <args>` with exactly these locale variables set.
+fn help_with(vars: &[(&str, &str)], args: &[&str]) -> String {
+    let r = with_locale(vars).args(args).output().unwrap();
+    assert!(r.status.success(), "{args:?}");
+    String::from_utf8(r.stdout).unwrap()
+}
+const JA_HEADINGS: [&str; 9] = [
+    "使い方:",
+    "コマンド:",
+    "引数:",
+    "オプション:",
+    "分離:",
+    "ハードウェア:",
+    "ファイル（utanuki setup の後は自動で見つかる）:",
+    "キャッシュと調査:",
+    "環境変数:",
+];
+const EN_HEADINGS: [&str; 9] = [
+    "Usage:",
+    "Commands:",
+    "Arguments:",
+    "Options:",
+    "Separation:",
+    "Hardware:",
+    "Files (found automatically after `utanuki setup`):",
+    "Cache and diagnostics:",
+    "Environment:",
+];
+const ENGLISH_ONLY: [&str; 5] = [
+    "Usage:",
+    "Options:",
+    "Possible values",
+    "[default:",
+    "Print help",
+];
+/// Headings in the order help shows them.
+fn in_order(help: &str, headings: &[&str]) {
+    let mut at = 0;
+    for h in headings {
+        let i = help[at..]
+            .find(h)
+            .unwrap_or_else(|| panic!("{h} missing or out of order:\n{help}"));
+        at += i + h.len();
+    }
+}
+#[test]
+fn help_follows_a_japanese_locale() {
+    let help = help_with(&[("LANG", "ja_JP.UTF-8")], &["--help"]);
+    in_order(&help, &JA_HEADINGS);
+    for english in ENGLISH_ONLY {
+        assert!(!help.contains(english), "{english} in:\n{help}");
+    }
+    assert!(
+        help.contains("ボーカルを分けるモデル（既定: auto）"),
+        "{help}"
+    );
+    assert!(
+        help.contains("Leap Xe があればアンサンブル、なければ Kim だけ"),
+        "{help}"
+    );
+    for args in [&["-h"][..], &["setup", "--help"]] {
+        let help = help_with(&[("LANG", "ja_JP.UTF-8")], args);
+        assert!(help.contains("使い方:"), "{args:?}:\n{help}");
+        for english in ENGLISH_ONLY {
+            assert!(!help.contains(english), "{english} in {args:?}:\n{help}");
+        }
+    }
+}
+#[test]
+fn help_is_english_otherwise_with_the_same_groups() {
+    for vars in [&[("LANG", "en_US.UTF-8")][..], &[]] {
+        let help = help_with(vars, &["--help"]);
+        in_order(&help, &EN_HEADINGS);
+        assert!(!help.contains("使い方"), "{vars:?}:\n{help}");
+    }
+}
+#[test]
+fn help_language_follows_lc_all_then_lc_messages() {
+    let help = help_with(
+        &[("LC_ALL", "en_US.UTF-8"), ("LANG", "ja_JP.UTF-8")],
+        &["--help"],
+    );
+    assert!(help.contains("Usage:"), "{help}");
+    let help = help_with(
+        &[("LC_MESSAGES", "ja_JP.UTF-8"), ("LANG", "en_US.UTF-8")],
+        &["--help"],
+    );
+    assert!(help.contains("使い方:"), "{help}");
 }
