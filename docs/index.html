@@ -71,6 +71,9 @@ code { font-family: var(--font-mono); font-size: .9em; }
 .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 32px; align-items: center; padding-block: 28px 56px; }
 .eyebrow { font-family: var(--font-mono); font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--teal); margin-bottom: .6em; }
 .hero h1 { font-size: clamp(3.2rem, 9vw, 5.4rem); line-height: 1; margin: 0 0 .25em; }
+/* The latest release from releases.json, small and faint after the name; hidden if that fails */
+.hero h1 .h1ver { font-family: var(--font-mono); font-size: max(.9rem, .2em); font-weight: 400; color: var(--muted); opacity: .75; margin-left: .6em; text-decoration: none; font-variant-numeric: tabular-nums; }
+.hero h1 .h1ver:hover { opacity: 1; text-decoration: underline; }
 .lead { font-size: 1.15rem; max-width: 30em; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 1.6em; }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 6px; font-weight: 700; text-decoration: none; border: 2px solid var(--teal); }
@@ -184,7 +187,7 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
   <div class="hero">
     <div>
       <div class="eyebrow">vocal / instrumental separation</div>
-      <h1>utanuki</h1>
+      <h1>utanuki<a class="h1ver" id="heroVersion" hidden></a></h1>
       <p class="lead" data-i18n="hero.lead">歌入りの音源を、ボーカルと伴奏に分けます。<br>処理はすべて手元のマシンの GPU で行い、音源はどこにもアップロードしません。</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/otiai10/utanuki/releases/latest" data-i18n="hero.download">ダウンロード</a>
@@ -251,14 +254,14 @@ footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var
   <section id="start" aria-labelledby="st">
     <h2 id="st" data-i18n="st.h">使い方</h2>
     <ol class="steps">
-      <li><div><h3 data-i18n="st.1h">入手する</h3><p data-i18n="st.1p"><a href="https://github.com/otiai10/utanuki/releases/latest">最新のリリース</a>から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、<code>xattr -d com.apple.quarantine utanuki</code> で解除できます（署名はまだしていません）。</p>
+      <li><div><h3 data-i18n="st.1h">入手する</h3><p data-i18n="st.1p"><a href="https://github.com/otiai10/utanuki/releases/latest">最新のリリース</a>から OS に合ったアーカイブを取得するか、Rust（stable）でビルドします。ビルドする場合は <code>make install</code> で <code>utanuki</code> が PATH に入ります（<code>make</code> がない Windows では <code>cargo install --path command --locked</code>）。アーカイブの場合は、展開した <code>utanuki</code> を PATH の通ったフォルダに置きます。macOS でダウンロードしたものが「開発元を確認できない」と止められたら、<code>xattr -d com.apple.quarantine utanuki</code> で解除できます（署名はまだしていません）。</p>
 <pre><code>git clone https://github.com/otiai10/utanuki.git
 cd utanuki
-cargo build --release --locked</code></pre></div></li>
+make install</code></pre></div></li>
       <li><div><h3 data-i18n="st.2h">準備する（最初に一度）</h3><p data-i18n="st.2p">ONNX Runtime と Kim Vocal 2（約 464 MB）を、固定した SHA-256 で検証しながら取得します。Python は使いません。Mac は Core ML 対応版、ほかは CPU 版が入ります。NVIDIA GPU なら <code>--backend cuda</code> を付けます。準備の状態は <code>utanuki setup --check</code> で確かめられます（何も取得しません）。</p>
-<pre><code>./target/release/utanuki setup</code></pre></div></li>
+<pre><code>utanuki setup</code></pre></div></li>
       <li><div><h3 data-i18n="st.3h">分ける</h3><p data-i18n="st.3p"><code>result/</code> に <code>vocals.wav</code> と <code>instrumental.wav</code> ができます。どのフォルダからでも動きます。</p>
-<pre><code>./target/release/utanuki song.wav -o result</code></pre></div></li>
+<pre><code>utanuki song.wav -o result</code></pre></div></li>
     </ol>
     <p class="caption" data-i18n="st.c">高精度のアンサンブルには、Leap Xe を手元で一度変換する手順が要ります（下のライセンスの項を参照）。変換がなければ Kim Vocal 2 だけで分離します。手順は <a href="https://github.com/otiai10/utanuki#readme">README</a> にあります。</p>
   </section>
@@ -423,7 +426,7 @@ cargo build --release --locked</code></pre></div></li>
  "env.c2": "Disk: about 464 MB for the model. With Core ML on a Mac, the first-run compile result is cached, taking about 3.6 GB.",
  "st.h": "Usage",
  "st.1h": "Get it",
- "st.1p": "Download the archive for your OS from [the latest release](https://github.com/otiai10/utanuki/releases/latest), or build with Rust (stable). If macOS blocks the download with \"the developer cannot be verified\", clear it with `xattr -d com.apple.quarantine utanuki` (the binaries are not signed yet).",
+ "st.1p": "Download the archive for your OS from [the latest release](https://github.com/otiai10/utanuki/releases/latest), or build with Rust (stable). When building, `make install` puts `utanuki` on your PATH (on Windows without `make`, use `cargo install --path command --locked`). With an archive, put the extracted `utanuki` in a folder on your PATH. If macOS blocks the download with \"the developer cannot be verified\", clear it with `xattr -d com.apple.quarantine utanuki` (the binaries are not signed yet).",
  "st.2h": "Set up (once)",
  "st.2p": "Downloads ONNX Runtime and Kim Vocal 2 (about 464 MB), verifying them against pinned SHA-256 hashes. Python is not used. A Mac gets the Core ML build and everything else the CPU build; with an NVIDIA GPU, add `--backend cuda`. You can check the state of your setup with `utanuki setup --check` (it downloads nothing).",
  "st.3h": "Separate",
@@ -544,7 +547,16 @@ cargo build --release --locked</code></pre></div></li>
   document.addEventListener('langchange', render);
   fetch('releases.json')
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
-    .then(data => { releases = data; render(); })
+    .then(data => {
+      releases = data;
+      render();
+      const v = document.getElementById('heroVersion');
+      if (releases[0] && releases[0].version) {
+        v.textContent = releases[0].version;
+        v.href = 'https://github.com/otiai10/utanuki/releases/tag/' + encodeURIComponent(releases[0].version);
+        v.hidden = false;
+      }
+    })
     .catch(() => {});
 })();
 </script>
