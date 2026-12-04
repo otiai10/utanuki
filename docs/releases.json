@@ -1,5 +1,22 @@
 [
   {
+    "version": "v0.5.0",
+    "date": "2026-12-04",
+    "desktop": true,
+    "notes": {
+      "ja": [
+        "デスクトップアプリの配布を始めました。macOS（Apple Silicon）は .dmg、Windows（x86_64）はインストーラです。曲をドロップするだけで分けられ、準備もアプリの画面でできます",
+        "署名はしていません。macOS で止められたら xattr -cr /Applications/utanuki.app を実行し、Windows では「詳細情報」から「実行」を選んでください",
+        "ソースから使う人向けに Makefile を足しました（make install・make desktop・make dev）"
+      ],
+      "en": [
+        "The desktop app is now released: a .dmg for macOS (Apple Silicon) and an installer for Windows (x86_64). Drop a song to separate it; setup happens in the app too",
+        "It is not signed. If macOS stops it, run xattr -cr /Applications/utanuki.app; on Windows, choose \"More info\" and then \"Run anyway\"",
+        "For building from source, a Makefile (make install, make desktop, make dev)"
+      ]
+    }
+  },
+  {
     "version": "v0.4.0",
     "date": "2026-12-04",
     "notes": {
