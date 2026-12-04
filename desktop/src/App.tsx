@@ -651,8 +651,8 @@ function DoneView({ result, onAgain }: { result: Separated; onAgain: () => void 
   const preset = result.preset === "ensemble" ? t.ensemble : t.kimOnly;
   return (
     <section className="stack">
-      <Stem name={t.vocals} file="vocals.wav" path={result.vocals} peaks={result.vocalsPeaks} color="--vocal" />
-      <Stem name={t.instrumental} file="instrumental.wav" path={result.instrumental} peaks={result.instrumentalPeaks} color="--inst" />
+      <Stem key={result.vocals} name={t.vocals} file="vocals.wav" path={result.vocals} peaks={result.vocalsPeaks} color="--vocal" />
+      <Stem key={result.instrumental} name={t.instrumental} file="instrumental.wav" path={result.instrumental} peaks={result.instrumentalPeaks} color="--inst" />
       <div className="facts">
         <Fact k={t.timeTaken} v={duration(result.seconds * 1000)} />
         <Fact k={t.presetUsed} v={preset} />
@@ -672,12 +672,18 @@ function DoneView({ result, onAgain }: { result: Separated; onAgain: () => void 
   );
 }
 
+const SEEK_STEP = 5;
+
 function Stem(props: { name: string; file: string; path: string; peaks: number[]; color: string }) {
   const { t } = useI18n();
   const canvas = useRef<HTMLCanvasElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
+  const dragging = useRef(false);
   const [playing, setPlaying] = useState(false);
-  const [at, setAt] = useState(0);
+  const [time, setTime] = useState(0);
+  // The length in seconds; 0 until the audio's metadata has loaded, and seeking waits for it.
+  const [length, setLength] = useState(0);
+  const at = length ? time / length : 0;
 
   useEffect(() => {
     const draw = () => {
@@ -691,15 +697,14 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
       const g = c.getContext("2d");
       if (!g) return;
       g.scale(dpr, dpr);
-      const css = getComputedStyle(document.documentElement);
+      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(props.color).trim() || "#888";
       const loud = Math.max(...props.peaks, 1e-6);
       const bars = Math.floor(w / 2);
       for (let x = 0; x < bars; x++) {
         const p = props.peaks[Math.floor((x / bars) * props.peaks.length)] ?? 0;
         const a = Math.max(0.5, (p / loud) * (h / 2));
         // Played part solid, the rest lighter.
-        g.globalAlpha = at > 0 && x / bars > at ? 0.4 : 1;
-        g.fillStyle = css.getPropertyValue(props.color).trim() || "#888";
+        g.globalAlpha = x / bars < at ? 1 : 0.4;
         g.fillRect(x * 2, h / 2 - a, 1.4, a * 2);
       }
     };
@@ -708,19 +713,58 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
     return () => removeEventListener("resize", draw);
   }, [props.peaks, props.color, at]);
 
+  const seek = (seconds: number) => {
+    const a = audio.current;
+    if (!a || !length) return;
+    const next = Math.min(length, Math.max(0, seconds));
+    a.currentTime = next;
+    setTime(next);
+  };
+  const seekTo = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    seek(((e.clientX - box.left) / box.width) * length);
+  };
+  const endDrag = () => (dragging.current = false);
   const toggle = () => {
     const a = audio.current;
     if (!a) return;
     if (a.paused) a.play();
     else a.pause();
   };
+  const position = `${clock(Math.floor(time))} / ${length ? clock(length) : "-:--"}`;
   return (
     <div className="stem">
       <div className="n">
         {props.name}
         <small>{props.file}</small>
+        <small className="pos">{position}</small>
       </div>
-      <canvas ref={canvas} aria-hidden="true" />
+      <canvas
+        ref={canvas}
+        role="slider"
+        tabIndex={length ? 0 : -1}
+        aria-label={t.seekLabel(props.name)}
+        aria-disabled={!length}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(length)}
+        aria-valuenow={Math.floor(time)}
+        aria-valuetext={position}
+        onPointerDown={(e) => {
+          if (!length) return;
+          dragging.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          seekTo(e);
+        }}
+        onPointerMove={(e) => dragging.current && seekTo(e)}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onKeyDown={(e) => {
+          const to = { ArrowLeft: time - SEEK_STEP, ArrowRight: time + SEEK_STEP, Home: 0, End: length }[e.key];
+          if (to === undefined) return;
+          e.preventDefault();
+          seek(to);
+        }}
+      />
       <button type="button" onClick={toggle}>
         {playing ? t.pause : t.play}
       </button>
@@ -728,13 +772,11 @@ function Stem(props: { name: string; file: string; path: string; peaks: number[]
         ref={audio}
         preload="metadata"
         src={convertFileSrc(props.path)}
+        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(e.currentTarget.duration)}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) => {
-          const a = e.currentTarget;
-          if (a.duration) setAt(a.currentTime / a.duration);
-        }}
+        onTimeUpdate={(e) => !dragging.current && setTime(e.currentTarget.currentTime)}
       />
     </div>
   );

@@ -78,6 +78,7 @@ export const ja = {
   instrumental: "伴奏",
   play: "▶ 再生",
   pause: "❚❚ 停止",
+  seekLabel: (name: string) => `${name}の再生位置`,
   timeTaken: "かかった時間",
   presetUsed: "分離のしかた",
   provider: "実行先",

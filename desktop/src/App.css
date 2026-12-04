@@ -94,7 +94,7 @@ button { font: inherit; border-radius: 8px; padding: 8px 18px; border: 1px solid
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--win); font-weight: 700; }
 button:disabled { opacity: .45; cursor: default; }
 button.link { border: 0; background: none; padding: 0 4px; color: var(--muted); }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 .model { display: grid; gap: 6px; }
@@ -111,7 +111,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .stem { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 14px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .stem .n { font-weight: 700; }
 .stem .n small { display: block; color: var(--muted); font-weight: 400; font-family: var(--font-num); font-size: 11.5px; }
-.stem canvas { width: 100%; height: 44px; display: block; }
+.stem canvas { width: 100%; height: 44px; display: block; cursor: pointer; touch-action: none; border-radius: 4px; }
+.stem canvas[aria-disabled="true"] { cursor: default; }
+.stem .n small.pos { font-variant-numeric: tabular-nums; }
 .stem audio { display: none; }
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .fact { background: var(--side); border-radius: 8px; padding: 10px 12px; min-width: 0; }

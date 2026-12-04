@@ -74,6 +74,7 @@ export const en: Dictionary = {
   instrumental: "Instrumental",
   play: "▶ Play",
   pause: "❚❚ Pause",
+  seekLabel: (name) => `${name} playback position`,
   timeTaken: "Time taken",
   presetUsed: "Separated with",
   provider: "Ran on",
